@@ -47,15 +47,18 @@ def identifier(value):
     return type(value) in (int, str) and (type(value) is int or len(value) <= 128)
 
 
-def serve():
+def serve(bridge=None):
     pending = {}
     lock = threading.Lock()
     state = 0
 
     def call(key, message, stop):
         try:
-            result = core.dispatch(message, stop)
-            reply(key, {'content': [{'type': 'text', 'text': encode(result)}],
+            if bridge is None:
+                result, extra = core.dispatch(message, stop), []
+            else:
+                result, extra = bridge.dispatch(message, stop)
+            reply(key, {'content': [{'type': 'text', 'text': encode(result)}, *extra],
                         'isError': not result['ok']})
         finally:
             with lock:
@@ -112,7 +115,7 @@ def serve():
                 if set(params) - {'_meta'}:
                     fault(key, -32602, 'Invalid parameters')
                 else:
-                    reply(key, {'tools': core.tools()})
+                    reply(key, {'tools': core.tools() if bridge is None else bridge.tools()})
             elif method == 'tools/call':
                 name, args = params.get('name'), params.get('arguments', {})
                 if (type(name) is not str or type(args) is not dict or 'operation' in args

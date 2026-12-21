@@ -47,11 +47,13 @@ integration/session.py
 mcp/core.py
 mcp/install.py
 mcp/server.py
+mcp/startrail.py
 native/nero.c
 native/nero.h
 security/paired.py
 templates/catalog.json
 tests/bridge/check_channel.py
+tests/bridge/check_stdio.py
 tests/bridge/test_guard.c
 tests/capture/test_capture.py
 tests/clients/compare.py
