@@ -131,6 +131,92 @@ def check_development_binding():
             assert not case.lock.exists()
     finally:
         case.doCleanups()
+    check_title_pipes(Security)
+
+
+def check_title_pipes(Security):
+    # OS pipes are real, the lifecycle and pixels are simulated. This is not a device run.
+    import os
+    import threading
+    from types import SimpleNamespace
+    from security.paired import APP, Launcher, Unavailable
+
+    for fault in ('none', 'unpaired', 'artifact', 'host', 'build', 'session', 'focus', 'closed'):
+        case = Security(); case.setUp()
+        commands, errors, threads = [], [], []
+        provider = case.stub
+        peer = case.identity
+        if fault == 'unpaired':
+            provider.authenticated = False
+
+        def title(reader, writer):
+            first_ms = 0
+            try:
+                with reader, writer:
+                    for command in reader:
+                        commands.append(command)
+                        if fault == 'closed':
+                            return
+                        raw = provider.read(peer, len(commands)-1, None, None)
+                        head, pixels = raw.split(b'\n', 1)
+                        fields = json.loads(head)
+                        if fault == 'host':
+                            fields['source'] = 'host'
+                        if fault == 'build':
+                            fields['build'] = '0' * 16
+                        if fault == 'session' and len(commands) > 1:
+                            fields['session'] = 'b' * 16
+                        if len(commands) > 1:
+                            fields['captured_ms'] = max(fields['captured_ms'], first_ms + 1)
+                        first_ms = fields['captured_ms']
+                        writer.write(json.dumps(fields).encode('ascii') + b'\n' + pixels)
+                        writer.flush()
+            except Exception as exc:
+                errors.append(type(exc).__name__)
+
+        def launch(app, payload, artifact, args, deadline, stop):
+            assert app == APP and args == ('--nero-private-pipe-v1',) and case.lock.exists()
+            assert sha256(payload).hexdigest() == case.art == artifact
+            r, w = os.pipe(); a, b = os.pipe()
+            child = SimpleNamespace(stdin=os.fdopen(w, 'wb', 0), stdout=os.fdopen(a, 'rb', 0),
+                                    poll=lambda: None)
+            case.addCleanup(child.stdin.close); case.addCleanup(child.stdout.close)
+            thread = threading.Thread(target=title, args=(os.fdopen(r, 'rb'), os.fdopen(b, 'wb')), daemon=True)
+            threads.append(thread); thread.start()
+            return child, ('0' * 64 if fault == 'artifact' else artifact)
+
+        provider.launch_pipes = launch
+        try:
+            driver = Launcher.for_pipes(provider, case.pair, case.root, case.lock, case.report)
+            caught = None
+            try:
+                with driver.lease(APP, case.binary, case.art, time.monotonic()+4, case.stop) as (identity, link):
+                    assert identity == peer and case.lock.exists()
+                    end = time.monotonic()+2
+                    first = link.read(identity, 0, end, case.stop)
+                    assert json.loads(first.split(b'\n', 1)[0])['frame_id'] == 1
+                    if fault == 'focus':
+                        provider.in_focus = False
+                    link.tap(identity, 1, 'left', end, case.stop)
+                    second = link.read(identity, 1, end, case.stop)
+                    assert json.loads(second.split(b'\n', 1)[0])['frame_id'] == 2
+            except (PermissionError, Unavailable) as exc:
+                caught = type(exc)
+            assert caught is {'unpaired': PermissionError, 'artifact': PermissionError, 'host': Unavailable,
+                              'build': Unavailable, 'session': Unavailable, 'focus': PermissionError,
+                              'closed': Unavailable}.get(fault), (fault, caught)
+            assert not case.lock.exists() and provider.calls[-1] == 'close'
+            assert ('rollback' in provider.calls) == (fault not in ('none', 'unpaired'))
+            assert provider.calls.count('release') == int(fault != 'unpaired')
+            assert bool(threads) == (fault != 'unpaired')
+        finally:
+            case.doCleanups()
+            for thread in threads:
+                thread.join(2); assert not thread.is_alive()
+        expected = [] if fault in ('unpaired', 'artifact') else [b'LOOK\n']
+        if fault in ('none', 'session'):
+            expected.append(f'TAP {peer.session} 1 left\n'.encode('ascii'))
+        assert commands == expected and not errors, (fault, commands, errors)
 
 
 def check(out):
@@ -179,7 +265,7 @@ def check(out):
         assert call(p, 'input', button='circle')[0]['error'] == 'stale_frame'
         assert not call(p, 'doctor')[0]['connected']
     check_development_binding()
-    result = dict(backend='host', physical=False, simulated_driver='allowed and denied',
+    result = dict(simulated_pipe_cases=8, backend='host', physical=False, simulated_driver='allowed and denied',
                   compact=True, stale_rejected=True, actions=3, frames=records)
     (out / 'report.json').write_text(json.dumps(result, indent=2), encoding='utf8')
     print(json.dumps(result))

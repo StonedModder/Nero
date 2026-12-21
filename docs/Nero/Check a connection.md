@@ -38,4 +38,10 @@ If the folder already exists, use another name. If the build fails, check the Ub
 
 For an editor that runs local commands in Ubuntu, start `python3 -I -B mcp/startrail.py --host-demo` from the Nero source folder as its standard input/output server. This mode starts a temporary PC app, not a console. Ask for `doctor`: expect `"connected":true`, `"paired":false` and `"backend":"host"`. Ask for `capture` with `image` set to `true` to get a picture. Without that option, Nero returns only the picture details. Capture again before each button press. A late press closes the session. Restart the server to reconnect. Stop the server to close the temporary app; its settings are not saved between runs.
 
+## What the connection check proves
+
+The pictures above come from the PC app. The check also tests a private connection using sample data. In `report.json`, `"simulated_pipe_cases": 8` means those eight checks passed. It does not mean eight consoles connected.
+
+A development host can pass pictures and button presses through a private connection it opens when it starts Star Trail. This route does not need Remote Play. The host must still pair with the app and confirm the running build. The PC command does not do that. If the host loses the app or reports a different build, reconnect through that host and request a new picture before pressing a button.
+
 Return to [[Start Here]].

@@ -1,22 +1,23 @@
-"""Pipe transport for one local Star Trail process owned by a trusted launcher.
+"""Private Star Trail pipe framing shared by the PC app and paired launch facility.
 
 The launcher supplies the process and the expected build, not an MCP argument.
-This PC adapter cannot create or certify a paired console connection.
+HostChannel accepts only host pictures. The paired launcher pins the app source.
 """
 
 import json
 import os
 import select
+import stat
 import threading
 import time
 
 from integration.session import BUTTONS, Identity, SIZE, decode, tag, unique
 
 
-class HostChannel:
-    def __init__(self, process, build, artifact):
-        if not hasattr(select, "poll") or not tag(build):
-            raise ValueError("Need a POSIX host build")
+class _PipeChannel:
+    def __init__(self, process, build, artifact, source, deadline, cancel):
+        if not hasattr(select, "poll") or not tag(build) or source not in ("app", "host"):
+            raise ValueError("Need POSIX pipes and a known build")
         self.child = process
         self._closed = threading.Event()
         self._write = threading.Lock()
@@ -25,16 +26,22 @@ class HostChannel:
         self.raw = None
         self._reader = process.stdout.fileno()
         self._writer = process.stdin.fileno()
+        ends = (self._reader, self._writer)
+        stats = [os.fstat(fd) for fd in ends]
+        if (len({(s.st_dev, s.st_ino) for s in stats}) != 2
+                or not all(stat.S_ISFIFO(s.st_mode) for s in stats)
+                or not process.stdin.writable() or not process.stdout.readable()):
+            raise ValueError("Expected two private pipes")
         os.set_blocking(self._reader, False)
         os.set_blocking(self._writer, False)
-        deadline = (
-            time.monotonic() + 10
-        )  # Cold process startup, before accepting input.
+        deadline = min(deadline, time.monotonic() + 10)
         try:
-            raw = self._exchange(b"LOOK\n", deadline, self._closed)
+            raw = self._exchange(b"LOOK\n", deadline, cancel)
             header = json.loads(raw.partition(b"\n")[0], object_pairs_hook=unique)
+            if not isinstance(header, dict) or not tag(header.get("session")):
+                raise ValueError("No launch session")
             self.identity = Identity(
-                "host", "Nero.StarTrail", build, header["session"], artifact
+                source, "Nero.StarTrail", build, header["session"], artifact
             )
             self._cache(raw, 0)
         except Exception:
@@ -43,7 +50,7 @@ class HostChannel:
 
     def _cache(self, raw, after):
         shot = decode(
-            raw, source="host", build=self.identity.build, session=self.identity.session
+            raw, source=self.identity.source, build=self.identity.build, session=self.identity.session
         )
         if (
             shot.frame.frame_id <= after
@@ -135,3 +142,8 @@ class HostChannel:
     def release(self, identity):
         if identity == self.identity:
             self.close()
+
+
+class HostChannel(_PipeChannel):
+    def __init__(self, process, build, artifact):
+        super().__init__(process, build, artifact, "host", time.monotonic() + 10, threading.Event())
