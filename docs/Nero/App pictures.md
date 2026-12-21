@@ -19,4 +19,21 @@ python3 -I -B tests/bridge/check_channel.py --evidence ../button-check
 
 **To stop:** press **Ctrl+C** in Ubuntu. The app uses one press at a time and releases each button. To try again, use a different output folder. If the check stops before the first picture, follow [[When something goes wrong]].
 
+## Check the full-size picture on your PC
+
+This optional check uses the same drawing code as the PS5 build. It tests your PC, not a connection to the console. You need Ubuntu with a C compiler, `pkg-config`, the SDL2 and OpenGL development files, and Mesa software rendering.
+
+1. Open Ubuntu in the Nero source folder. Pick an unused name for the output folder. The example uses `display-check`.
+2. Run these lines in order. Stop if any line fails.
+
+```sh
+mkdir ../display-check
+cc -std=c11 -O2 native/nero.c tests/native/test_g19.c -o ../display-check/check-gl $(pkg-config --cflags --libs sdl2 gl)
+(cd ../display-check && SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 ./check-gl)
+```
+
+3. Look for four **PASS** lines. The `display-check` folder contains four 1920 × 1080 pictures: `menu.ppm`, `settings.ppm`, `lagoon.ppm` and `counter.ppm`. The check compares every pixel, including the numbers along the bottom.
+
+If you see **GL setup** or a missing library, use the regular button check above instead. That checks the smaller pictures only. Use a fresh folder for each attempt.
+
 Next: [[Test a game]] · [[Start Here]]

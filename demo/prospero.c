@@ -306,6 +306,91 @@ static void route(Session *s, const SDL_Event *e)
     }
 }
 
+#ifdef NERO_G19
+#define GL_GLEXT_PROTOTYPES 1
+#include <GL/glcorearb.h>
+
+enum { DISPLAY_W = 1920, DISPLAY_H = 1080 };
+typedef struct {
+    SDL_GLContext context;
+    GLuint texture, reader;
+} DisplayGL;
+
+/* The target SDL video driver owns the EGL surface and context. Keep all
+ * operations, including teardown, on the same thread as SDL_Init. */
+static SDL_Window *display_window(void)
+{
+    SDL_GL_ResetAttributes();
+    if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) ||
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) ||
+        SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8) || SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8) ||
+        SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8) || SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8))
+        return NULL;
+    return SDL_CreateWindow("Nero", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                            DISPLAY_W, DISPLAY_H, SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL);
+}
+
+static int display_open(DisplayGL *d, SDL_Window *window)
+{
+    int w = 0, h = 0;
+    d->context = SDL_GL_CreateContext(window);
+    if (!d->context || SDL_GL_MakeCurrent(window, d->context)) return 0;
+    SDL_GL_GetDrawableSize(window, &w, &h);
+    if (w != DISPLAY_W || h != DISPLAY_H) return 0;
+    if (SDL_GL_SetSwapInterval(1) != 0) event_log("using_frame_timer");
+    glViewport(0, 0, w, h);
+    glDisable(GL_DITHER);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glGenTextures(1, &d->texture);
+    glBindTexture(GL_TEXTURE_2D, d->texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, NERO_WIDTH, NERO_HEIGHT, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &d->reader);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, d->reader);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, d->texture, 0);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    return d->texture && d->reader &&
+           glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+           glGetError() == GL_NO_ERROR;
+}
+
+static int display_draw(const DisplayGL *d)
+{
+    /* Upload only the logical surface. Scale and flip the top-down image in
+     * one nearest-neighbour blit; no full-size CPU buffer or readback. */
+    nero_render(&app, pixels);
+    glBindTexture(GL_TEXTURE_2D, d->texture);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, NERO_WIDTH, NERO_HEIGHT, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, d->reader);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBlitFramebuffer(0, 0, NERO_WIDTH, NERO_HEIGHT, 0, DISPLAY_H, DISPLAY_W, 0,
+                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    return glGetError() == GL_NO_ERROR;
+}
+
+static int display_present(const DisplayGL *d, SDL_Window *window)
+{
+    if (!display_draw(d)) return 0;
+    SDL_ClearError();
+    SDL_GL_SwapWindow(window);
+    if (*SDL_GetError() || glGetError() != GL_NO_ERROR) return 0;
+    if (snapshot_due) snapshot_write();
+    return 1;
+}
+
+static void display_close(DisplayGL *d)
+{
+    if (!d->context) return;
+    if (d->reader) glDeleteFramebuffers(1, &d->reader);
+    if (d->texture) glDeleteTextures(1, &d->texture);
+    SDL_GL_DeleteContext(d->context);
+    *d = (DisplayGL){0};
+}
+#else
 static int present(SDL_Renderer *renderer, SDL_Texture *frame)
 {
     nero_render(&app, pixels);
@@ -316,12 +401,18 @@ static int present(SDL_Renderer *renderer, SDL_Texture *frame)
     return 1;
 }
 
+#endif
+
 int main(int argc, char **argv)
 {
     Session s = {NULL, -1, 1, 1};
     SDL_Window *window = NULL;
+#ifdef NERO_G19
+    DisplayGL display = {0};
+#else
     SDL_Renderer *renderer = NULL;
     SDL_Texture *frame = NULL;
+#endif
     char *prefs = NULL;
     Uint32 prev, last_log, last_scan;
     int result = 1;
@@ -335,6 +426,10 @@ int main(int argc, char **argv)
         if (!snapshot_enabled || !open_channel()) goto end;
         snapshot_enabled = snapshot_due = 0;
     }
+#ifdef NERO_G19
+    window = display_window();
+    if (!window || !display_open(&display, window)) goto end;
+#else
     /* Offscreen PC tests have no desktop to switch into fullscreen. A failed
      * accelerated context here destroys focus before the first picture. */
     const int offscreen = !strcmp(NERO_FRAME_SOURCE, "host") &&
@@ -350,6 +445,7 @@ int main(int argc, char **argv)
     frame = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING,
                               NERO_WIDTH, NERO_HEIGHT);
     if (!frame) goto end;
+#endif
     prev = last_log = SDL_GetTicks(); last_scan = prev - 1000u;
     while (s.running) {
         SDL_Event e;
@@ -369,7 +465,11 @@ int main(int argc, char **argv)
         if (channel.enabled && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS)) break;
         if (channel.enabled && !receive_command()) { event_log("channel_closed"); break; }
         nero_tick(&app, now-prev); prev = now;
+#ifdef NERO_G19
+        if (!display_present(&display, window)) goto end;
+#else
         if (!present(renderer, frame)) goto end;
+#endif
         if (channel.enabled && !send_picture()) { event_log("channel_write_error"); break; }
         if (app.frame_id == 1) event_log("first_present");
         if (now-last_log >= 1000u) { event_log("heartbeat"); last_log = now; }
@@ -380,8 +480,12 @@ int main(int argc, char **argv)
 end:
     event_log(result ? "display_error" : "stopped");
     detach(&s);
+#ifdef NERO_G19
+    display_close(&display);
+#else
     if (frame) SDL_DestroyTexture(frame);
     if (renderer) SDL_DestroyRenderer(renderer);
+#endif
     if (window) SDL_DestroyWindow(window);
     SDL_free(prefs);
     SDL_Quit();
