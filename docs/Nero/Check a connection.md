@@ -34,6 +34,8 @@ python3 -I -B tests/bridge/check_stdio.py --evidence ../editor-pictures
 
 If the folder already exists, use another name. If the build fails, check the Ubuntu requirements and try again in a fresh folder. No window opens during this check.
 
+**See “MCP request … failed”?** Note the request number and error code. The app may have received the last button press. Don't repeat it. Run the check again with a fresh folder, such as `../editor-pictures-2`. Open the new `report.json` before comparing pictures.
+
 For an editor that runs local commands in Ubuntu, start `python3 -I -B mcp/startrail.py --host-demo` from the Nero source folder as its standard input/output server. This mode starts a temporary PC app, not a console. Ask for `doctor`: expect `"connected":true`, `"paired":false` and `"backend":"host"`. Ask for `capture` with `image` set to `true` to get a picture. Without that option, Nero returns only the picture details. Capture again before each button press. A late press closes the session. Restart the server to reconnect. Stop the server to close the temporary app; its settings are not saved between runs.
 
 Return to [[Start Here]].

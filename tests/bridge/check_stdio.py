@@ -3,6 +3,7 @@ import argparse
 import base64
 from contextlib import contextmanager
 from hashlib import sha256
+from itertools import count
 import json
 from pathlib import Path
 import select
@@ -60,11 +61,21 @@ def rpc(p, key, method, **params):
     assert line.endswith(b'\n'), 'MCP startup failed or response truncated'
     reply = json.loads(line)
     assert reply['id'] == key and reply['jsonrpc'] == '2.0'
+    if 'error' in reply:
+        error = reply['error']
+        code = error.get('code') if isinstance(error, dict) else None
+        # Never echo server text, data, or a malformed code into the report.
+        label = code if type(code) is int else 'unknown code'
+        raise AssertionError(f'MCP request {key} failed: {label}')
     return reply['result']
 
 
+# Reserve 0 and 1 for initialize and tools/list in each new session.
+_tool_ids = count(2)
+
+
 def call(p, name, **args):
-    result = rpc(p, 2, 'tools/call', name=name, arguments=args)
+    result = rpc(p, next(_tool_ids), 'tools/call', name=name, arguments=args)
     meta, *rest = result['content']
     value = json.loads(meta['text'])
     assert result['isError'] == (not value['ok'])
