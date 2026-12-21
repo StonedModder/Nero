@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "transport": "stdio",
+  "input_scope": "paired_app",
+  "on_disconnect": "release_all",
+  "timeout_ms": 3000,
+  "capabilities": [
+    "status",
+    "capture",
+    "input",
+    "logs"
+  ],
+  "errors": [
+    "unsupported",
+    "unpaired",
+    "invalid",
+    "timeout",
+    "cancelled",
+    "stale_frame",
+    "disconnected"
+  ],
+  "frame_required": [
+    "frame_id",
+    "source",
+    "build",
+    "captured_at",
+    "width",
+    "height",
+    "sha256"
+  ],
+  "example": {
+    "version": 1,
+    "operation": "status",
+    "timeout_ms": 3000
+  }
+}
