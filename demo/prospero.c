@@ -51,6 +51,14 @@ static char destination[1024], temporary[1024];
 static int snapshot_due, snapshot_enabled;
 static unsigned long long capture_session;
 
+/* Live pictures travel over inherited pipes. They need a session tag,
+ * not a writable folder. This tag is for freshness, not authentication. */
+static int begin_capture(void)
+{
+    capture_session = (unsigned long long)SDL_GetPerformanceCounter();
+    return capture_session != 0;
+}
+
 static int snapshot_open(const char *prefs)
 {
     snapshot_due = snapshot_enabled = 0;
@@ -62,7 +70,7 @@ static int snapshot_open(const char *prefs)
     memcpy(temporary, prefs, n);
     memcpy(destination+n, "Nero.frame", sizeof "Nero.frame");
     memcpy(temporary+n, "Nero.frame.tmp", sizeof "Nero.frame.tmp");
-    capture_session = (unsigned long long)SDL_GetPerformanceCounter();
+    if (!begin_capture()) return 0;
     snapshot_due = snapshot_enabled = 1;
     return 1;
 }
@@ -421,10 +429,11 @@ int main(int argc, char **argv)
     start = SDL_GetTicks();
     prefs = SDL_GetPrefPath("Nero", "StarTrail");
     nero_init_at(&app, event_log, prefs);
-    if (!snapshot_open(prefs)) event_log("capture_unavailable");
     if (argc == 2 && !strcmp(argv[1], "--nero-private-pipe-v1")) {
-        if (!snapshot_enabled || !open_channel()) goto end;
         snapshot_enabled = snapshot_due = 0;
+        if (!begin_capture() || !open_channel()) goto end;
+    } else if (!snapshot_open(prefs)) {
+        event_log("capture_unavailable");
     }
 #ifdef NERO_G19
     window = display_window();

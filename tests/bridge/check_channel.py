@@ -12,6 +12,7 @@ from statistics import median
 import subprocess as sp
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,13 +86,13 @@ def check(out, temp):
     latencies = []
 
     @contextmanager
-    def child(label, enabled=True):
+    def child(label, enabled=True, environment=env):
         assert digest(exe) == artifact
         args = [str(exe)] + (["--nero-private-pipe-v1"] if enabled else [])
         with (out / "logs" / (label + ".log")).open("xb") as log:
             p = sp.Popen(
                 args,
-                env=env,
+                env=environment,
                 cwd=temp,
                 stdin=sp.PIPE,
                 stdout=sp.PIPE,
@@ -168,6 +169,52 @@ def check(out, temp):
         assert rows[-1]["event"] == "stopped"
         assert sum(r["event"] == "tap_released" for r in rows) == len(frames) - 1
 
+    # No settings directory: a private channel should still deliver live frames.
+    # An ordinary file cannot contain SDL's per-app folder, even as root.
+    file_only = Path(temp) / "not-a-folder"
+    file_only.write_bytes(b"unchanged")
+    blocked = dict(env, HOME=str(file_only), XDG_DATA_HOME=str(file_only))
+    samples = out / "no-folder"
+    samples.mkdir()
+
+    def capture_sample(name, link):
+        assert link.last is not None and link.raw is not None
+        assert link.last.frame.pixel(0, 0) == (21, 24, 31)
+        (samples / (name + ".frame")).write_bytes(link.raw)
+        (samples / (name + ".png")).write_bytes(png(link.last.frame))
+
+    with child("no-folder", environment=blocked) as p:
+        link = HostChannel(p, build, artifact)
+        try:
+            cancel = threading.Event()
+            ident = link.identity
+            assert int(ident.session, 16) != 0
+            link.read(ident, 0, time.monotonic() + 3, cancel)
+            assert link.last is not None
+            assert link.last.scene == "menu" and not link.last.frame.blank()
+            capture_sample("menu", link)
+            for button in ("cross", "right"):
+                previous = link.last.frame.frame_id
+                link.tap(ident, previous, button, time.monotonic() + 3, cancel)
+                link.read(ident, previous, time.monotonic() + 3, cancel)
+                assert link.last is not None
+                assert link.last.scene == "settings" and not link.last.frame.blank()
+                capture_sample(button, link)
+            assert link.last is not None and link.last.background == 0
+        finally:
+            link.close()
+    events = [
+        json.loads(line)["event"]
+        for line in (out / "logs/no-folder.log").read_text().splitlines()
+    ]
+    assert "first_present" in events and "capture_unavailable" not in events
+    assert "settings_unavailable" in events and "settings_write_error" in events
+    assert events.count("tap_released") == 2 and events[-1] == "stopped"
+    assert not {"settings_saved", "frame_saved", "display_error"}.intersection(events)
+    assert file_only.read_bytes() == b"unchanged"
+    assert not list(Path(temp).rglob("settings.dat*"))
+    assert not list(Path(temp).rglob("Nero.frame*"))
+
     with launch("menu") as (pilot, frames):
         initial = pilot.step()
         assert initial.scene == "menu" and initial.frame.pixel(0, 0) == (21, 24, 31)
@@ -218,8 +265,6 @@ def check(out, temp):
         with child(label) as p:
             link = HostChannel(p, build, artifact)
             session = Session(link, link.identity, test_host=True)
-            import threading
-
             assert session.execute(
                 {"operation": "capture"}, time.monotonic() + 2, threading.Event()
             )["ok"]
@@ -254,6 +299,7 @@ def check(out, temp):
         median_ms=median(latencies),
         max_ms=max(latencies),
         persisted=True,
+        private_capture_without_folder=True,
         rejected=[
             "focus loss",
             "default off",
