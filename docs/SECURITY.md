@@ -1,0 +1,24 @@
+# Trust and recovery
+
+The standalone server has **no attached console**. It uses standard input and output, not a public network listener. A network address, saved image or project file cannot authorize a connection. There is no capture card requirement.
+
+## Host boundary
+
+`security.paired.Launcher` is the local implementation of the lease used by `integration.pilot.open_app`. Construct it only inside a trusted host with a reviewed driver, a pinned `Pair`, an absolute build root, one shared `hardware.lock` in a private project directory and a `Report`. Do not accept driver objects, lock paths, credentials, pairing records or approval hashes from tool messages. Keep these directories free of untrusted writers. Do not expose the lease as a remote object.
+
+The driver must authenticate the device using the approved development facility and its private credential store. It returns the authenticated identity and exact app permissions, not a user assertion. Only `Nero.StarTrail` with launch, observe, tap and restore is accepted. This package does not supply a console transport, pairing service or credential store. The driver must bind operations to that identity, check focus atomically at input, limit frame size before buffering, enforce deadlines and release any held buttons independently on disconnect. A driver must mark failures by exception, never report success for queued work. For tap and cleanup only `None` or `True` confirms completion.
+
+## Before and during a run
+
+1. Pin the approved binary digest independently. Use an unlinked build folder directly under the configured root, containing `nero.elf` and `build.json`. The host checks target, source hashes, build ID and digest, then checks the immutable bytes it hands to the driver again.
+2. Acquire one exclusive lock before calling the driver. Authenticate, save an app-only restore point, launch, and match the live app, session and build. An unsuccessful launch requires recovery too.
+3. Reject old, mismatched or malformed frames and a second input on the same picture. Stop the session on lost focus. No commands target the console menu or other titles.
+4. Release input and close the connection on exit. On failed launch, rejected driver operation, cancellation or an exception leaving the lease, attempt to restore only the saved app checkpoint. Cleanup is serialized behind outstanding calls. A caller can time out before cleanup completes.
+
+## Recovery and privacy
+
+If cleanup fails, the lock remains. Keep the device idle. Verify the owner and start time locally. Check that the old process and driver have stopped and the development app has released input. Only the responsible operator should retire an abandoned lock after confirming recovery. Never clear it based on age alone. Process termination is not a guarantee of rollback.
+
+The report keeps only timestamps and approved event names. Do not export private builds, screenshots, driver logs, lock contents or tracebacks. No SDK or driver is bundled. The host checks use only Python's standard library and the local modules in this checkout.
+
+From the project folder, run `py -3 -I -B -m unittest discover -s tests/security -v`. These are controlled driver tests, not physical device results.
