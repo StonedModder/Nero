@@ -170,6 +170,7 @@ def dispatch(request: Message, cancel: threading.Event | None = None) -> dict:
             return error('disconnected')
         if op in ('doctor', 'capabilities'):
             return success(transport='stdio', paired=paired, capabilities=available,
+                           connection_scope='this_server', adapter_bound=adapter is not None,
                            input_scope='paired_app', timeout_ms=3000,
                            on_disconnect='release_all', host=True)
         if not paired:

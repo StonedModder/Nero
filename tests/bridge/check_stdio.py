@@ -114,6 +114,7 @@ def check_development_binding():
             assert case.lock.is_file()
             status, _ = bridge.dispatch({'version': 1, 'operation': 'doctor'}, case.stop)
             assert status['paired'] and status['backend'] == 'app'
+            assert status['adapter_bound'] and status['connection_scope'] == 'this_server'
             image, _ = bridge.dispatch({'version': 1, 'operation': 'capture'}, case.stop)
             assert image['frame']['source'] == 'app'
         with patch.object(startrail.server, 'serve', side_effect=interact) as serve:
@@ -139,12 +140,14 @@ def check(out):
     with client(False) as p:
         status, _ = call(p, 'doctor')
         assert not status['paired'] and not status['capabilities']
+        assert status['adapter_bound'] is False and status['connection_scope'] == 'this_server'
         assert call(p, 'capture')[0]['error'] == 'unpaired'
     records = []
     with client(True) as p:
         info, _ = call(p, 'doctor')
         assert info['connected'] and not info['paired'] and info['backend'] == 'host'
         assert info['input_scope'] == 'host_app'
+        assert info['adapter_bound'] and info['connection_scope'] == 'this_server'
         assert call(p, 'capture', image='yes')[0]['error'] == 'invalid'
         assert call(p, 'input', button='home')[0]['error'] == 'invalid'
         assert call(p, 'input', button='cross', scope='paired_app')[0]['error'] == 'invalid'
@@ -152,7 +155,7 @@ def check(out):
         meta, extra = call(p, 'capture')
         assert meta['ok'] and not extra and meta['frame']['source'] == 'host'
         prior = meta['frame']; assert prior['build']
-        for name, button in [('menu', None), ('settings', 'cross'), ('lagoon', 'right')]:
+        for name, button in [('menu', None), ('settings', 'cross'), ('lagoon', 'right'), ('left', 'left')]:
             if button:
                 ack, _ = call(p, 'input', button=button)
                 assert ack['ok'] and ack['scope'] == 'host_app'
@@ -166,18 +169,18 @@ def check(out):
             assert frame['build'] == prior['build'] and (frame['width'],frame['height']) == (480,270)
             assert sha256(b'P6\n480 270\n255\n' + rgb).hexdigest() == frame['sha256']
             assert rgb[:3] == (bytes([22,43,50]) if name == 'lagoon' else bytes([21,24,31]))
-            verify_labels(name, rgb)
+            verify_labels('settings' if name == 'left' else name, rgb)
             records.append(dict(frame, action=button or 'look', picture=name+'.png',
                                 png_sha256=sha256(raw).hexdigest(), capture_ms=round((time.monotonic()-start)*1000,2)))
             (out / (name+'.png')).write_bytes(raw)
             prior = frame
-        assert call(p, 'logs')[0]['entries'].count('input') == 2
+        assert call(p, 'logs')[0]['entries'].count('input') == 3
         time.sleep(2.1)
         assert call(p, 'input', button='circle')[0]['error'] == 'stale_frame'
         assert not call(p, 'doctor')[0]['connected']
     check_development_binding()
     result = dict(backend='host', physical=False, simulated_driver='allowed and denied',
-                  compact=True, stale_rejected=True, actions=2, frames=records)
+                  compact=True, stale_rejected=True, actions=3, frames=records)
     (out / 'report.json').write_text(json.dumps(result, indent=2), encoding='utf8')
     print(json.dumps(result))
 

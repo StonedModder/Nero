@@ -13,10 +13,10 @@ Start with the Nero source folder and Python 3.12 or newer. This test checks the
 py -3 -I -B mcp\server.py --doctor
 ```
 
-3. Look for `"ok":true`. Now use your connected editor to ask: “Run Nero’s doctor check. Is a development app paired?”
-4. Compare the answers. In this preview, `"paired":false` means the program answered but no app is connected. Buttons and screenshots are unavailable in this mode. You do not need a capture card.
+3. Look for `"ok":true`, `"connection_scope":"this_server"` and `"adapter_bound":false`. This command starts a separate copy of Nero, checks it and exits. It never contacts your console. `"paired":false` here is normal.
+4. In your connected editor, ask: “Run Nero’s doctor check. Which app is this copy connected to?” Read that answer separately. `"adapter_bound":true` means this copy has an app connection set up. It does not prove the app is still running. For the PC example below, look for `"connected":true` and `"backend":"host"` and ask for a fresh picture. The two answers can differ.
 
-**No Nero tools listed?** The command in step 2 works without an editor. Use it to check the folder and Python version. See [[Reference]] before changing any editor settings. If the editor reports a device and this check does not, stop and check which copy you opened.
+**No Nero tools listed?** Use step 2 to check the folder and Python version. See [[Reference]] for editor setup. If the editor only has the standalone server, use the PC example below for buttons and pictures. You do not need Remote Play or a capture card.
 
 ## See pictures from the running PC app
 
@@ -29,7 +29,7 @@ Use Ubuntu with Python 3.12 or newer and the tools listed under **See the graphi
 python3 -I -B tests/bridge/check_stdio.py --evidence ../editor-pictures
 ```
 
-3. Open **editor-pictures**. The menu in `menu.png` should change to Settings in `settings.png` after **Cross**. Compare it with `lagoon.png`: **Right** turns the background blue-green.
+3. Open **editor-pictures**. The menu in `menu.png` should change to Settings in `settings.png` after **Cross**. Compare it with `lagoon.png`: **Right** turns the background blue-green. In `left.png`, **Left** should have changed it back to Charcoal without leaving Settings.
 4. Open `report.json`. Look for `"backend": "host"` and `"physical": false`. The check also tries a late button press. `"stale_rejected": true` means Nero ignored it.
 
 If the folder already exists, use another name. If the build fails, check the Ubuntu requirements and try again in a fresh folder. No window opens during this check.
