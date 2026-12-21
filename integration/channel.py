@@ -96,6 +96,12 @@ class HostChannel:
     def read(self, identity, after, deadline, cancel):
         if not self.active(identity, deadline, cancel):
             raise ConnectionError
+        # Initialization or a client pause can outlive a queued picture. A
+        # capture may refresh it, but never retry a tap or extend its lifetime.
+        if self._pending is not None:
+            age = time.time_ns() // 1_000_000 - self._pending[0].captured_ms
+            if age > 1000:
+                self._pending = None
         if self._pending is None:
             self._cache(self._exchange(b"LOOK\n", deadline, cancel), after)
         if self._pending is None:
