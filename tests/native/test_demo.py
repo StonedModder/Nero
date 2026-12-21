@@ -166,6 +166,31 @@ class Demo(unittest.TestCase):
                     queue.append((dest, route + [action]))
         raise AssertionError("No reachable gold star in the rendered board")
 
+    def assert_footer(self, action):
+        # Read the rendered letters, not the scene name or game state.
+        letters = {
+            "P": "75744",
+            "A": "25755",
+            "U": "55557",
+            "S": "74717",
+            "E": "74647",
+            "R": "75765",
+            "M": "57755",
+            " ": "00000",
+            "C": "74447",
+            "I": "72227",
+            "L": "44447",
+        }
+        ink = bytes.fromhex("AFBACC")
+        for i, char in enumerate("CIRCLE " + action + " "):
+            for row, mask in enumerate(letters[char]):
+                observed = sum(
+                    1 << (2 - col)
+                    for col in range(3)
+                    if self.pixel(48 + i * 8 + col * 2, 257 + row * 2) == ink
+                )
+                self.assertEqual(observed, int(mask), (action, i, char, row))
+
     def test_both_layouts_by_pixels(self):
         walls = []
         for layout, choice in enumerate(("left", "right")):
@@ -180,6 +205,10 @@ class Demo(unittest.TestCase):
             self.assertTrue(walls[-1])
             self.send("left")
             self.assertEqual(self.grid(), cells)
+            self.assert_footer("PAUSE")
+            self.assertEqual(self.send("circle")["scene"], "pause")
+            self.assert_footer("RESUME")
+            self.assertEqual(self.send("circle")["scene"], "play")
             self.assertEqual(self.send("circle")["scene"], "pause")
             self.send("right")
             self.assertEqual(self.send("cross")["scene"], "play")
@@ -196,7 +225,10 @@ class Demo(unittest.TestCase):
                 self.assertEqual(self.state["stars"], collected)
             self.assertEqual(self.pixel(8, 8), WIN)
             self.assertEqual(self.state["scene"], "victory")
-            self.assertEqual(self.send("cross")["scene"], "game_menu")
+            self.assert_footer("MAPS")
+            button = "circle" if layout else "cross"
+            self.assertEqual(self.send(button)["scene"], "game_menu")
+            self.assertEqual(self.state["stars"], 0)
         self.assertNotEqual(*walls)
 
 

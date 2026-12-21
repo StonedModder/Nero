@@ -375,7 +375,10 @@ static void board(const Nero *a, uint8_t *p)
         text(p, 48, 6, 3, WIN, "VICTORY");
         text(p, 180, 9, 2, WHITE, "3/3 STARS   CROSS TO RETURN");
     }
-    text(p, 48, 257, 2, MUTED, "CIRCLE PAUSE   TRIANGLE MAPS");
+    const char *footer = a->scene == NERO_PAUSE ? "CIRCLE RESUME   TRIANGLE MAPS" :
+                         a->scene == NERO_VICTORY ? "CIRCLE MAPS   TRIANGLE MAPS" :
+                         "CIRCLE PAUSE   TRIANGLE MAPS";
+    text(p, 48, 257, 2, MUTED, footer);
 }
 
 void nero_render(Nero *a, uint8_t *rgb)
