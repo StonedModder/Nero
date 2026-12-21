@@ -1,7 +1,40 @@
-# Nero
+# Nero · private development preview
 
-Nero is a private project for building and testing native PS5 homebrew. The goal is to let a developer run an app, see its screen, try a control and verify what changed.
+Build a small C project on Windows. Follow **Star Trail** on your PC as Nero reads each picture, presses one button and checks the next picture. The game draws its own images. No camera, capture card or cloud service is required.
 
-[Open the offline guide](docs/Nero/Start%20Here.md) · [Project safety](docs/Nero/Protect%20an%20existing%20project.md)
+**[Open the offline guide](docs/Nero/Start%20Here.md)** · [Check the first app](docs/Nero/Make%20your%20first%20app.md) · [Fix a counter](docs/Nero/Find%20and%20fix%20a%20problem.md)
 
-This checkout starts the guide. It does not provide an installer or a verified console build. No console compatibility is claimed. Nero is independent and is not endorsed by Sony.
+## Try it
+
+In PowerShell, from the extracted source folder with Python 3.12+ and Zig:
+
+```powershell
+py -3 cli/nero.py install NeroTools
+py -3 NeroTools/cli/nero.py setup
+py -3 NeroTools/cli/nero.py doctor
+py -3 NeroTools/cli/nero.py init first-menu --template menu
+cd first-menu
+py -3 ../NeroTools/cli/nero.py build
+py -3 ../NeroTools/cli/nero.py test
+cd ..
+```
+
+This checks a PC project, not a PS5 deployment. For the separate graphical demo in Ubuntu with Python 3.12, a C compiler, pkg-config and SDL2 development files:
+
+```sh
+python3 -I -B tests/bridge/check_channel.py --evidence ../button-check
+```
+
+Open `button-check/pictures`. [Read the screenshots](docs/Nero/App%20pictures.md) or [follow both maps](docs/Nero/Test%20a%20game.md). Remove the local installation from the original folder with `py -3 cli/nero.py uninstall NeroTools`. Your project stays in place.
+
+```text
+Windows CLI → local project builder → PC artifact
+Editor → local stdio tools → shared operations → paired app provider (not connected)
+PC picture test → shared operations → private pipes → Star Trail → image + state
+```
+
+[Architecture](docs/ARCHITECTURE.md) · [Clients](docs/CLIENTS.md) · [Safety](docs/SECURITY.md) · [Tests](docs/TESTING.md) · [References](docs/RESEARCH.md)
+
+## Limits
+
+This is not a release candidate. The Windows menu template and graphical test are separate. The console build was cross-compiled, not installed or tested on a PS5. No console launcher, pairing credentials, SDK, private logs or raw captures are distributed. No other title or client is certified. Nero is independent and is not endorsed by Sony. Private use only; no redistribution license granted.

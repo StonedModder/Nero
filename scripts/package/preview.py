@@ -1,0 +1,194 @@
+"""Make two reproducible PC preview archives from a reviewed checkout. No network."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+
+ROOT = Path(__file__).resolve().parents[2]
+WIKI = "docs/Nero/"
+MEDIA = "media/counter.png"
+# Sanitized, annotated PC comparison. Raw runs and machine details never ship.
+COUNTER_SHA = "3a6197fc28adbd66f61b4223f1b143af01a2df646f0dcd61749a5a56805a8292"
+INCLUDE = """README.md
+adapters/controls.py
+adapters/frames.py
+cli/nero.py
+contracts/v1.json
+demo/build_prospero.py
+demo/main.c
+demo/prospero.c
+docs/ARCHITECTURE.md
+docs/CLIENTS.md
+docs/Nero/App pictures.md
+docs/Nero/Change something.md
+docs/Nero/Check a connection.md
+docs/Nero/Choose a project folder.md
+docs/Nero/Connect safely.md
+docs/Nero/Find and fix a problem.md
+docs/Nero/First project.canvas
+docs/Nero/Make your first app.md
+docs/Nero/Protect an existing project.md
+docs/Nero/Reference.md
+docs/Nero/Set up Nero.md
+docs/Nero/Start Here.md
+docs/Nero/Test a game.md
+docs/Nero/When something goes wrong.md
+docs/RESEARCH.md
+docs/SECURITY.md
+docs/TESTING.md
+host/projects.py
+integration/channel.py
+integration/picture.py
+integration/pilot.py
+integration/session.py
+mcp/core.py
+mcp/install.py
+mcp/server.py
+native/nero.c
+native/nero.h
+security/paired.py
+templates/catalog.json
+tests/bridge/check_channel.py
+tests/bridge/test_guard.c
+tests/capture/test_capture.py
+tests/clients/compare.py
+tests/clients/test_clients.py
+tests/host/test_projects.py
+tests/integration/check_loop.py
+tests/integration/test_session.py
+tests/integration/view.c
+tests/mcp/test_protocol.py
+tests/native/check_frontend.py
+tests/native/test_demo.py
+tests/native/test_frontend.c
+tests/native/test_g19.c
+tests/security/test_paired.py""".splitlines()
+
+
+def validate(vault):
+    notes = {
+        name[:-3]: raw.decode("utf8")
+        for name, raw in vault.items()
+        if name.endswith(".md")
+    }
+    if len({name.casefold() for name in notes}) != len(notes):
+        raise ValueError("Duplicate note name")
+    pages = {
+        "Start Here",
+        "Set up Nero",
+        "Make your first app",
+        "Change something",
+        "Find and fix a problem",
+        "Test a game",
+        "When something goes wrong",
+        "Reference",
+    }
+    if not pages <= notes.keys():
+        raise ValueError("Missing required section")
+    links = 0
+    images = 0
+    for name, text in notes.items():
+        targets = re.findall(r"\[\[([^\]|#]+)", text)
+        if name != "Start Here" and "Start Here" not in targets:
+            raise ValueError("Missing return: " + name)
+        for ref in targets:
+            if ref not in notes and ref not in vault:
+                raise ValueError("Missing reference: " + ref)
+            links += 1
+        for alt, ref in re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", text):
+            if not alt.strip() or ref not in vault or not ref.startswith("media/"):
+                raise ValueError("Missing image or description")
+            images += 1
+    if not images or hashlib.sha256(vault[MEDIA]).hexdigest() != COUNTER_SHA:
+        raise ValueError("Expected the annotated PC example")
+    canvas = json.loads(vault["First project.canvas"])
+    ids = [n["id"] for n in canvas["nodes"] + canvas["edges"]]
+    if len(ids) != len(set(ids)) or any(
+        not re.fullmatch("[0-9a-f]{16}", x) for x in ids
+    ):
+        raise ValueError("Canvas IDs must be unique")
+    nodes = {n["id"]: n["file"] for n in canvas["nodes"]}
+    if not all(f in vault for f in nodes.values()) or not {
+        p + ".md" for p in pages
+    } <= set(nodes.values()):
+        raise ValueError("Missing Canvas target")
+    reached = {k for k, v in nodes.items() if v == "Start Here.md"}
+    for edge in canvas["edges"]:
+        if edge["fromNode"] not in nodes or edge["toNode"] not in nodes:
+            raise ValueError("Broken edge")
+    for _ in nodes:
+        reached.update(e["toNode"] for e in canvas["edges"] if e["fromNode"] in reached)
+    if reached != set(nodes):
+        raise ValueError("Disconnected map")
+    return dict(notes=len(notes), links=links, images=images, map_targets=len(nodes))
+
+
+def archive(dest, label, data):
+    path = dest / (label + ".zip")
+    with ZipFile(path, "x") as z:
+        for name, value in sorted(data.items()):
+            item = ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            item.create_system = 3
+            item.external_attr = 0o100644 << 16
+            z.writestr(item, value, compress_type=ZIP_DEFLATED, compresslevel=9)
+    with ZipFile(path) as z:
+        if (
+            z.testzip()
+            or z.namelist() != sorted(data)
+            or any(z.read(n) != b for n, b in data.items())
+        ):
+            raise ValueError("Archive changed")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build(dest, image):
+    if not __debug__ or dest.resolve().is_relative_to(ROOT):
+        raise ValueError("Use a fresh folder outside the checkout with checks enabled")
+    if not image.is_file() or image.is_symlink() or image.stat().st_size > 2_000_000:
+        raise ValueError("Need an approved comparison")
+    data = {}
+    for name in INCLUDE:
+        p = ROOT / name
+        if not p.is_file() or p.resolve() != p or p.stat().st_size > 1_000_000:
+            raise ValueError("Unexpected file or link: " + name)
+        raw = p.read_bytes()
+        if re.search(
+            rb"(?i)192\.168\.\d+\.\d+|[A-Z]:[\\/](?:Users|Projects)[\\/]|-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{25,}",
+            raw,
+        ):
+            raise ValueError("Review private content: " + name)
+        data[name] = raw
+    data[WIKI + MEDIA] = image.read_bytes()
+    vault = {k[len(WIKI) :]: v for k, v in data.items() if k.startswith(WIKI)}
+    report = validate(vault)
+    dest.mkdir(parents=True, exist_ok=False)
+    hashes = {
+        "Nero-Preview.zip": archive(
+            dest, "Nero-Preview", {"Nero-Preview/" + k: v for k, v in data.items()}
+        ),
+        "Nero-Wiki.zip": archive(
+            dest, "Nero-Wiki", {"Nero/" + k: v for k, v in vault.items()}
+        ),
+    }
+    (dest / "SHA256SUMS.txt").write_text(
+        "".join(f"{h}  {k}\n" for k, h in hashes.items()),
+        encoding="ascii",
+        newline="\n",
+    )
+    print(json.dumps(dict(**report, files=len(data), sha256=hashes)))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--out", type=Path, required=True, help="New private output folder")
+    p.add_argument(
+        "--comparison",
+        type=Path,
+        required=True,
+        help="Approved, labeled PC counter comparison",
+    )
+    a = p.parse_args()
+    build(a.out, a.comparison)
