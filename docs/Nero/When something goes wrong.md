@@ -26,10 +26,16 @@ Find the symptom below. Start with the first error you see. This preview runs on
 4. Wait for the test to finish. For **Make your first app** and the counter exercise, open **screenshots** inside the new folder, such as `first-run/screenshots` or `right-count/screenshots`. For **App pictures** and **Test a game**, open **pictures** instead: `button-check/pictures` or `button-check-2/pictures`.
 5. Check `menu-001-launch.png` for the menu and `menu-006-cross.png` for the counter.
 
+## The PC test stops with `stale_frame` or `capture_clock_timeout`
+
+1. Keep the last picture and the **logs** folder. Do not send the last button press again. It may already have worked.
+2. If Ubuntu adjusted its clock, the PC picture test can wait briefly for the next picture. If it stops, let the clock settle, then start a new test in an unused folder. For example, use `../second-run` instead of `../first-run` in [[Make your first app]].
+3. Check the new menu and counter pictures. If the test stops again, keep the error and the time it happened. An old picture alone cannot tell you whether the PS5 is connected.
+
 ## The tool says unpaired
 
 1. Follow the local check in [[Connect safely]]. Look for `"ok":true` and `"paired":false`.
-2. An unpaired result is expected in this standalone preview. The supported console launcher is missing. Stop there; the computer picture test does not need pairing.
+2. This standalone check reports only its own connection. It does not check your PS5. Continue the PC picture test without pairing. For a running app, check the connection in the editor that started it. See [[Check a connection]].
 3. Continue with the graphical example in [[Make your first app]].
 
 ## The screen is blank or looks frozen

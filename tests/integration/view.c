@@ -5,11 +5,28 @@
 #undef main
 #include <assert.h>
 
-static void paint(SDL_Renderer *r, SDL_Texture *t)
+/* WSL can adjust the wall clock backwards while the file is being written.
+ * Wait on the test side only. Never edit a timestamp or repeat the input. */
+static int past(unsigned long long captured_ms, Uint32 started)
+{
+    for (;;) {
+        struct timeval tv;
+        if (gettimeofday(&tv,NULL) || tv.tv_sec <= 0) return 0;
+        if ((unsigned long long)tv.tv_sec*1000u + tv.tv_usec/1000u > captured_ms)
+            return 1;
+        if (SDL_GetTicks()-started >= 750u) return 0;
+        SDL_Delay(2);
+    }
+}
+
+static int paint(SDL_Renderer *r, SDL_Texture *t)
 {
     static unsigned char visible[NERO_BYTES], saved[NERO_BYTES];
+    static unsigned long long previous;
     char meta[512];
+    Uint32 started = SDL_GetTicks();
     SDL_Delay(3);
+    if (previous && !past(previous,started)) return 0;
     nero_tick(&app, 17);
     assert(snapshot_due && present(r,t));
     assert(!snapshot_due && !app.input_active);
@@ -18,8 +35,14 @@ static void paint(SDL_Renderer *r, SDL_Texture *t)
     assert(f && fgets(meta,sizeof meta,f));
     assert(fread(saved,1,sizeof saved,f)==sizeof saved && fgetc(f)==EOF);
     assert(!fclose(f) && !memcmp(visible,saved,sizeof visible));
+    unsigned long long current;
+    const char *stamp = strstr(meta,"\"captured_ms\":");
+    assert(stamp && sscanf(stamp,"\"captured_ms\":%llu",&current)==1);
+    if (current <= previous || !past(current,started)) return 0;
+    previous = current;
     printf("%016llx %u\n",capture_session,(unsigned)app.frame_id);
     fflush(stdout);
+    return 1;
 }
 
 int main(void)
@@ -43,9 +66,9 @@ int main(void)
     start=SDL_GetTicks();
     nero_init_at(&app,event_log,"./");
     assert(snapshot_open("./"));
-    paint(r,t);
+    int ok=paint(r,t);
     char line[64];
-    while (fgets(line,sizeof line,stdin)) {
+    while (ok && fgets(line,sizeof line,stdin)) {
         unsigned id;
         char name[12], extra;
         if (sscanf(line,"%u %11s %c",&id,name,&extra)!=2 || id!=app.frame_id) return 2;
@@ -59,13 +82,14 @@ int main(void)
         route(&s,&e);
         e.type=SDL_CONTROLLERBUTTONUP;
         route(&s,&e);
-        paint(r,t);
+        ok=paint(r,t);
     }
+    if (!ok) event_log("capture_clock_timeout");
     nero_release_all(&app);
     assert(!app.input_active);
     SDL_DestroyTexture(t);
     SDL_DestroyRenderer(r);
     SDL_FreeSurface(canvas);
     SDL_Quit();
-    return 0;
+    return ok ? 0 : 4;
 }
