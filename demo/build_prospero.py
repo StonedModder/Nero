@@ -45,7 +45,8 @@ def build(sdk, destination):
     binary = out / 'nero.elf'
     run(cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wl,--build-id=sha1',
         '-Wl,--strip-debug',
-        f'-DNERO_BUILD="{identity}"', '-I', sdl / 'include/SDL2', '-I', sdl / 'include',
+        f'-DNERO_BUILD="{identity}"', '-DNERO_G19=1', '-I', gl / 'include',
+        '-I', sdl / 'include/SDL2', '-I', sdl / 'include',
         ROOT / 'native/nero.c', ROOT / 'demo/prospero.c', '-o', binary,
         libs[0], '-lScePad', '-lSceUserService', libs[1], gl / 'lib/libSceAgc.so',
         gl / 'lib/libSceAgcDriver.so', '-lSceVideoOut', '-lkernel_web', '-lSceSystemService',
@@ -56,7 +57,8 @@ def build(sdk, destination):
     start = re.search(r'^([0-9a-fA-F]+) T _start$', syms, re.M)
     if not entry or not start or int(entry[1], 16) != int(start[1], 16):
         raise SystemExit('Startup address does not match the program entry point.')
-    required = ['main', 'nero_action', 'nero_render', 'SDL_GameControllerOpen', 'SDL_RenderPresent']
+    required = ['main', 'nero_action', 'nero_render', 'SDL_GameControllerOpen',
+                'SDL_GL_CreateContext', 'glTexSubImage2D', 'glBlitFramebuffer', 'SDL_GL_SwapWindow']
     missing = [s for s in required if not re.search(r' [Tt] ' + s + '$', syms, re.M)]
     if missing or 'X86-64' not in header or not re.search(r'Type:\s+(DYN|EXEC)', header):
         raise SystemExit(f'Unexpected program format or missing definitions: {missing}')
