@@ -200,6 +200,8 @@ def invoke(argv, path, work):
         HOME=str(work),
         USERPROFILE=str(work),
         ZIG_LOCAL_CACHE_DIR=str(work / "local"),
+        SOURCE_DATE_EPOCH="946684800",
+        ZERO_AR_DATE="1",
         LC_ALL="C",
     )
     # A trusted host may supply a shared cache for the compiler's runtime.
@@ -331,7 +333,8 @@ def build(clean=False, check=False):
     source = regular(root / "main.c").read_bytes()
     sha = digest(source)
     cmd, path = compiler()
-    flags = ["-std=c11", "-Wall", "-Wextra", "-pedantic", "main.c", "-o", "app.exe"]
+    # Exclude temporary directory names and build timestamps from host outputs.
+    flags = ["-std=c11", "-Wall", "-Wextra", "-pedantic", "-g0", "-s", "main.c", "-o", "app.exe"]
     tool = digest(json.dumps([cmd, flags, Path(cmd[0]).stat().st_mtime_ns]).encode())
     altered = False
     if rows:

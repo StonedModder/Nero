@@ -35,6 +35,19 @@ cd ..
 
 Look for **Built PC artifact**, **Verified cache hit**, then **Compile check passed**. The second build reuses the first one because you did not edit the file. If a build fails, read the first line mentioning **main.c**. Fix that line and try the build again. The `restore` command restores the last saved build, not your source edits.
 
+## Check a fresh build
+
+From the original Nero folder, run these commands. A clean build starts over instead of reusing the last file.
+
+```powershell
+cd my-app
+py -3 ../NeroTools/cli/nero.py build --clean
+py -3 ../NeroTools/cli/nero.py build --clean
+cd ..
+```
+
+Both lines should say **Built PC artifact**. Compare the long codes at the end. They identify the contents of the files. They should match for this unchanged example on the same computer. If they differ, keep both lines and the version shown by **doctor**. A **Verified cache hit** means Nero reused the last file, so it does not count as a fresh build.
+
 ## Remove the tools
 
 From the original Nero source folder, use the same copy that installed the tools:

@@ -61,6 +61,33 @@ class Projects(unittest.TestCase):
                 self.assertFalse((folder / "frame.ppm").exists())
         self.assertEqual(len(sources), 7)
 
+    def test_repeat_clean_build(self):
+        import time
+
+        self.cli("init", "check")
+        folder = self.root / "check"
+        binary = folder / ".nero/app.bin"
+        hashes = []
+        for i in range(2):
+            if i:
+                time.sleep(1.1)  # Separate second-resolution compiler timestamps.
+            output = self.cli("build", "--clean", cwd=folder)
+            self.assertNotIn("cache hit", output)
+            self.assertIn("Built PC artifact", output)
+            hashes.append(hashlib.sha256(binary.read_bytes()).hexdigest())
+            self.assertIn(hashes[-1], output)
+        rows = json.loads(self.cli("history", cwd=folder))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([row["artifact"] for row in rows], hashes)
+        self.assertEqual(rows[0]["tool"], rows[1]["tool"])
+        self.assertEqual(rows[0]["source"], rows[1]["source"])
+        self.assertEqual(hashes[0], hashes[1])
+        print("Fresh builds:", *hashes)
+        (folder / "main.c").write_bytes(b"int main(void) { return 37; }\n")
+        self.assertIn("Built PC artifact", self.cli("build", cwd=folder))
+        self.assertNotEqual(hashlib.sha256(binary.read_bytes()).hexdigest(), hashes[0])
+        self.assertIn("Verified cache hit", self.cli("build", cwd=folder))
+
     def test_invalid_inputs(self):
         for name in (
             "..",
@@ -149,7 +176,9 @@ class Projects(unittest.TestCase):
         except (NotImplementedError, OSError):
             import os
             from unittest.mock import patch
-            from host import projects
+            with patch.object(sys, "path", [str(CLI.parents[1]), *sys.path]):
+                from host import projects
+            self.assertEqual(Path(projects.__file__).resolve(), CLI.parents[1] / "host" / "projects.py")
 
             if os.environ.get("NERO_REQUIRE_LINKS") == "1":
                 self.fail("This test run requires a filesystem with real symlinks")
