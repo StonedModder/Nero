@@ -32,4 +32,10 @@ For editors that use a JSON file with a `mcpServers` group of entries, Nero's op
 
 To see the options without editing anything, run `py -3 -I -B mcp\install.py --help`. Don't use this tool for other settings formats.
 
+## Update or remove Nero
+
+Use [[Set up Nero]] to remove the tools only when finished. Keep your own projects and any backups. Extract a newer preview into a **new** folder, then repeat setup there. Do not overwrite an old project.
+
+For help, include the Windows version, the action you tried, the first error, and what you expected. Remove addresses, usernames, access codes and private pictures before sharing anything. See [[When something goes wrong]].
+
 Return to [[Start Here]].

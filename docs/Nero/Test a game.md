@@ -1,28 +1,17 @@
 ---
 title: Test a game
-tags: [nero, ps5, star-trail]
+tags: [nero, star-trail]
 ---
 # Collect three stars in Star Trail
 
-> [!important] Development preview
-> These controls are for Nero’s **Star Trail** example only. They have not been checked on a PS5 yet. This page does not install the app or connect a controller.
+Goal: “Start a new round and collect three stars.” This computer test chooses a direction from the latest picture. It works with the included **Star Trail** example only. It does not control a PS5 game.
 
-Start with a connected controller and the **NERO** menu on screen. If you cannot see this menu, stop. Do not send button presses to a different app.
+1. If you already completed [[App pictures]], reuse its output folder. Otherwise, follow [[App pictures]] through step 5. Open **pictures** inside that output folder, normally **button-check → pictures**. Sort the files by name. If you see no pictures, check the first error in Ubuntu and use [[When something goes wrong]].
+2. Start with `passage-001-launch.png`. **Triangle** opens the map list. **Left** picks **Passage**. **Cross** starts the round. The mint square is the player. Gray blocks are walls. Gold squares are stars.
+3. Step through the pictures with the arrow keys in Photos. The first **Circle** pauses the round. The next **Circle** resumes it. To stop a running test, press **Ctrl+C** in its Ubuntu window. To start over, choose a fresh output folder.
+4. Check `passage-033-down.png` and `switchback-039-up.png` for **VICTORY**. Each map should end with three stars. The second round uses **Right** to pick **Switchback**.
+5. Go up one level from **pictures** to the output folder. Open `timeline.json` in a text editor. Match each **action** to the **picture** in the same entry. A blank action (`null`) marks a new launch. Reading this history does not send any input.
 
-1. Press **Triangle**. You should see **STAR TRAIL** with two maps.
-2. Press **Left** for **Passage** or **Right** for **Switchback**. The selected map turns red.
-3. Press **Cross (×)** to start. Use the directional buttons to move the mint square. Move around the gray walls to reach three gold stars.
-4. Check the number beside **STARS** after each pickup. The last star should bring up **VICTORY** and **3/3 STARS**.
-5. Press **Circle** or **Cross** to return to the map list. The star count resets to zero. Choose the other map to try a different route.
+If a star is missing, keep the final picture and the last action. Don't repeat a press on another app.
 
-## Pause or stop
-
-During play, press **Circle (○)** and look for **PAUSED**. Press **Circle** again or **Cross** to resume. Press **Options** to stop the app. **Triangle** returns to map selection and clears the current round.
-
-If the player stops moving, try a direction without a wall. If the controller disconnected, reconnect it and check for **PAUSED** before pressing **Cross**. If the picture stops updating, stop moving. Make sure Star Trail is still open. Press **Square** to save a fresh picture without moving the player.
-
-The demo saves its own picture at launch and after a button press. **No capture card is needed.** The latest picture replaces `Nero.frame` in the app’s settings folder. If a picture is missing or old, check that the app can save settings. A saved picture alone does not prove a connection to the console.
-
-Example goal: `Start a new round on Passage and collect three stars.` Automatic play and replay on PS5 are not verified in this preview.
-
-Next: [[Start Here]]
+Next: [[When something goes wrong]] · [[Start Here]]

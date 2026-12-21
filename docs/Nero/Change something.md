@@ -18,4 +18,10 @@ py -3 -B -c "from adapters.frames import Frame; a=Frame(1,'example','demo','2026
 
 If you see `No module named 'adapters'`, open the folder containing **adapters**, not the **docs** folder. Try step 2 again.
 
-Next: [[Start Here]]
+## Try the actual menu
+
+1. Follow [[App pictures]]. Ask for this change: “Open Settings and change Charcoal to Lagoon.” The example uses **Cross** and **Right**.
+2. Compare `menu-002-cross.png` with `menu-003-right.png`. Check the color and name. View `passage-001-launch.png` to check what stayed after a restart.
+3. Each test uses a disposable copy of the settings. Run it again with a new folder to start from Charcoal.
+
+Next: [[Find and fix a problem]] · [[Start Here]]

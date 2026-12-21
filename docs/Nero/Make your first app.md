@@ -11,7 +11,7 @@ Start with a small request: “Make a menu with Settings and a counter. Remember
 
 ## Build your first menu
 
-1. Follow [[Set up Nero]] through **PC host ready**. Open PowerShell in the Nero source folder, next to **NeroTools**. Use an unused project name.
+1. If you already saw **PC host ready**, keep your existing **NeroTools** folder and skip setup. Otherwise, follow [[Set up Nero]] through **PC host ready**. Open PowerShell in the Nero source folder, next to **NeroTools**. Use an unused project name.
 2. Create the menu, build it and check that it compiles. Build turns your source files into an app.
 
 ```powershell
@@ -26,7 +26,7 @@ cd ..
 
 ## See the graphical example
 
-1. For this optional check, use Ubuntu in Windows Subsystem for Linux with Python 3.12, a C compiler, `pkg-config` and the SDL2 development files. Open Ubuntu in the original Nero source folder, not inside **first-menu**. Check that it contains **tests/integration**.
+1. For this optional check, use Ubuntu in Windows Subsystem for Linux with Python 3.12, a C compiler, `pkg-config` and the SDL2 development files. In File Explorer, open the original Nero source folder, not **first-menu**. Type `wsl -d Ubuntu` in the address bar and press **Enter**. Check that it contains **tests/integration**.
 2. Run the example. It presses the buttons for you and saves a picture after each step.
 
 ```sh

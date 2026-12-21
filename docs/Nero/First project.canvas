@@ -26,6 +26,78 @@
       "y": 560,
       "width": 390,
       "height": 480
+    },
+    {
+      "id": "59814f07a7c6c900",
+      "type": "file",
+      "file": "Set up Nero.md",
+      "x": 1040,
+      "y": 0,
+      "width": 405,
+      "height": 500
+    },
+    {
+      "id": "59814f07a7c6c901",
+      "type": "file",
+      "file": "Make your first app.md",
+      "x": 1540,
+      "y": 0,
+      "width": 405,
+      "height": 500
+    },
+    {
+      "id": "59814f07a7c6c902",
+      "type": "file",
+      "file": "Change something.md",
+      "x": 2040,
+      "y": 0,
+      "width": 405,
+      "height": 500
+    },
+    {
+      "id": "59814f07a7c6c903",
+      "type": "file",
+      "file": "Find and fix a problem.md",
+      "x": 2540,
+      "y": 0,
+      "width": 405,
+      "height": 500
+    },
+    {
+      "id": "59814f07a7c6c904",
+      "type": "file",
+      "file": "Test a game.md",
+      "x": 1040,
+      "y": 610,
+      "width": 405,
+      "height": 500
+    },
+    {
+      "id": "59814f07a7c6c905",
+      "type": "file",
+      "file": "When something goes wrong.md",
+      "x": 1540,
+      "y": 610,
+      "width": 405,
+      "height": 500
+    },
+    {
+      "id": "59814f07a7c6c906",
+      "type": "file",
+      "file": "Reference.md",
+      "x": 2040,
+      "y": 610,
+      "width": 405,
+      "height": 500
+    },
+    {
+      "id": "59814f07a7c6c907",
+      "type": "file",
+      "file": "App pictures.md",
+      "x": 2540,
+      "y": 610,
+      "width": 405,
+      "height": 500
     }
   ],
   "edges": [
@@ -44,6 +116,70 @@
       "fromSide": "right",
       "toSide": "left",
       "label": "Existing"
+    },
+    {
+      "id": "89304bdb11a90200",
+      "fromNode": "0ff1ea69f900d754",
+      "toNode": "59814f07a7c6c900",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Install"
+    },
+    {
+      "id": "89304bdb11a90201",
+      "fromNode": "59814f07a7c6c900",
+      "toNode": "59814f07a7c6c901",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Build"
+    },
+    {
+      "id": "89304bdb11a90202",
+      "fromNode": "59814f07a7c6c901",
+      "toNode": "59814f07a7c6c902",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Compare"
+    },
+    {
+      "id": "89304bdb11a90203",
+      "fromNode": "59814f07a7c6c902",
+      "toNode": "59814f07a7c6c903",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Repair"
+    },
+    {
+      "id": "89304bdb11a90204",
+      "fromNode": "6e23d1d3259aaa42",
+      "toNode": "59814f07a7c6c904",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Try the demo"
+    },
+    {
+      "id": "89304bdb11a90205",
+      "fromNode": "59814f07a7c6c904",
+      "toNode": "59814f07a7c6c905",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Recovery"
+    },
+    {
+      "id": "89304bdb11a90206",
+      "fromNode": "59814f07a7c6c905",
+      "toNode": "59814f07a7c6c906",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Commands"
+    },
+    {
+      "id": "89304bdb11a90207",
+      "fromNode": "59814f07a7c6c906",
+      "toNode": "59814f07a7c6c907",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Pictures"
     }
   ]
 }
