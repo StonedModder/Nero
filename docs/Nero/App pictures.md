@@ -19,6 +19,12 @@ python3 -I -B tests/bridge/check_channel.py --evidence ../button-check
 
 **To stop:** press **Ctrl+C** in Ubuntu. The app uses one press at a time and releases each button. To try again, use a different output folder. If the check stops before the first picture, follow [[When something goes wrong]].
 
+## Pictures work but the background won’t change
+
+Live pictures come straight from the app. They don’t need Remote Play or a folder on the device. The app still needs its settings folder to save a new background. If it can’t save your choice, the old color stays on screen.
+
+The check above tests this on purpose. In **button-check → logs → no-folder.log**, you should see `settings_unavailable` and `settings_write_error`. Open **button-check → no-folder**. Compare `menu.png` with `cross.png` to see Settings open. In `right.png`, the old color should remain. This check uses a temporary folder and won’t change your own settings. If you see these messages in **menu.log** instead, check that your user account can write to its data folder, then run the check again with a new output folder.
+
 ## Check the full-size picture on your PC
 
 This optional check uses the same drawing code as the PS5 build. It tests your PC, not a connection to the console. You need Ubuntu with a C compiler, `pkg-config`, the SDL2 and OpenGL development files, and Mesa software rendering.
