@@ -258,10 +258,71 @@ class _Lease:
             raise Unavailable('Cleanup not confirmed; check the development facility')
 
 
+class _PipeFacility:
+    """One lease. Authentication, app focus and rollback stay with the host.
+
+    launch_pipes receives the fixed title, verified bytes, hash, argument tuple,
+    deadline and cancellation event. It returns an unbuffered, launch-owned
+    process endpoint and the actual deployed hash. The host owns final cleanup
+    (including both descriptors on partial startup) in release and close.
+    """
+    def __init__(self, host, build):
+        self.host, self.build, self.channel = host, build, None
+        self.authenticate = host.authenticate
+        self.checkpoint = host.checkpoint
+        self.close = host.close
+        self.rollback = host.rollback
+
+    def launch(self, app, payload, artifact, deadline, cancel):
+        from integration.channel import _PipeChannel
+        _check(deadline, cancel)
+        stream, actual = self.host.launch_pipes(
+            app, payload, artifact, ('--nero-private-pipe-v1',), deadline, cancel)
+        if type(actual) is not str or actual != artifact:
+            raise PermissionError('Unexpected running artifact')
+        _check(deadline, cancel)
+        self.channel = _PipeChannel(stream, self.build, artifact, 'app', deadline, cancel)
+        return self.channel.identity
+
+    def active(self, identity, deadline, cancel):
+        return (self.channel is not None and self.channel.active(identity, deadline, cancel)
+                and self.host.active(identity, deadline, cancel) is True)
+
+    def read(self, identity, after, deadline, cancel):
+        if self.channel is None:
+            raise Unavailable('No app stream')
+        return self.channel.read(identity, after, deadline, cancel)
+
+    def tap(self, identity, frame_id, button, deadline, cancel):
+        if self.channel is None:
+            raise Unavailable('No app stream')
+        return self.channel.tap(identity, frame_id, button, deadline, cancel)
+
+    def release(self, app, deadline, cancel):
+        try:
+            if self.channel is not None:
+                self.channel.close()
+        finally:
+            result = self.host.release(app, deadline, cancel)
+        return result
+
+
 class Launcher:
     """Trusted host construction, not a tool accepting caller-supplied paths."""
-    def __init__(self, driver, pair, builds, lock, report):
-        for name in ('authenticate','checkpoint','launch','active','read','tap','release','rollback','close'):
+    @classmethod
+    def for_pipes(cls, driver, pair, builds, lock, report):
+        """Use only for a paired facility that owns the title's private POSIX pipes."""
+        import select
+        if not hasattr(select, 'poll'):
+            raise Unavailable('Title pipes require a POSIX host')
+        return cls(driver, pair, builds, lock, report, pipes=True)
+
+    def __init__(self, driver, pair, builds, lock, report, *, pipes=False):
+        if type(pipes) is not bool:
+            raise ValueError('Invalid launch mode')
+        self.pipes = pipes
+        ops = ('launch_pipes',) if pipes else ('launch', 'read', 'tap')
+        for name in ('authenticate', 'checkpoint', 'active', 'release', 'rollback', 'close', *ops):
             if not callable(getattr(driver, name, None)):
                 raise Unavailable('Missing approved development facility')
         if (type(pair) is not Pair or type(pair.device) is not str or
@@ -289,7 +350,8 @@ class Launcher:
         if len(payload) > 128 * 1024 * 1024 or hash_bytes(payload).hexdigest() != sha256:
             raise ValueError('Build changed')
         _check(deadline, cancel)
-        channel = _Lease(self.driver, self.lock, cancel, self.report)
+        driver = _PipeFacility(self.driver, build) if self.pipes else self.driver
+        channel = _Lease(driver, self.lock, cancel, self.report)
         rollback = True
         try:
             identity = channel.start(self.pair, payload, sha256, build, deadline)
