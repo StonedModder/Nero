@@ -1,0 +1,131 @@
+"""Pipe transport for one local Star Trail process owned by a trusted launcher.
+
+The launcher supplies the process and the expected build, not an MCP argument.
+This PC adapter cannot create or certify a paired console connection.
+"""
+
+import json
+import os
+import select
+import threading
+import time
+
+from integration.session import BUTTONS, Identity, SIZE, decode, tag, unique
+
+
+class HostChannel:
+    def __init__(self, process, build, artifact):
+        if not hasattr(select, "poll") or not tag(build):
+            raise ValueError("Need a POSIX host build")
+        self.child = process
+        self._closed = threading.Event()
+        self._write = threading.Lock()
+        self._pending = None
+        self.last = None
+        self.raw = None
+        self._reader = process.stdout.fileno()
+        self._writer = process.stdin.fileno()
+        os.set_blocking(self._reader, False)
+        os.set_blocking(self._writer, False)
+        deadline = (
+            time.monotonic() + 10
+        )  # Cold process startup, before accepting input.
+        try:
+            raw = self._exchange(b"LOOK\n", deadline, self._closed)
+            header = json.loads(raw.partition(b"\n")[0], object_pairs_hook=unique)
+            self.identity = Identity(
+                "host", "Nero.StarTrail", build, header["session"], artifact
+            )
+            self._cache(raw, 0)
+        except Exception:
+            self.close()
+            raise
+
+    def _cache(self, raw, after):
+        shot = decode(
+            raw, source="host", build=self.identity.build, session=self.identity.session
+        )
+        if (
+            shot.frame.frame_id <= after
+            or not -250 <= time.time_ns() // 1000000 - shot.captured_ms <= 2000
+        ):
+            raise ValueError("Need a new picture")
+        self._pending = (shot, raw)
+
+    def active(self, identity, deadline, cancel):
+        return (
+            identity == self.identity
+            and not self._closed.is_set()
+            and not cancel.is_set()
+            and time.monotonic() < deadline
+            and self.child.poll() is None
+        )
+
+    def _check(self, deadline, cancel):
+        if self._closed.is_set() or cancel.is_set() or time.monotonic() >= deadline:
+            raise TimeoutError
+        if self.child.poll() is not None:
+            raise ConnectionError
+
+    def _exchange(self, message, deadline, cancel):
+        with self._write:
+            self._check(deadline, cancel)
+            if os.write(self._writer, message) != len(message):
+                raise ConnectionError
+        data = bytearray()
+        expected = None
+        while expected is None or len(data) < expected:
+            self._check(deadline, cancel)
+            if not select.select([self._reader], [], [], 0.02)[0]:
+                continue
+            chunk = os.read(self._reader, 65536)
+            if not chunk:
+                raise ConnectionError
+            data.extend(chunk)
+            if expected is None:
+                sep = data.find(b"\n", 0, 512)
+                if sep >= 0:
+                    expected = sep + 1 + SIZE
+                elif len(data) >= 512:
+                    raise ValueError("Picture header too long")
+        self._check(deadline, cancel)
+        if len(data) != expected:
+            raise ValueError("More than one picture")
+        return bytes(data)
+
+    def read(self, identity, after, deadline, cancel):
+        if not self.active(identity, deadline, cancel):
+            raise ConnectionError
+        if self._pending is None:
+            self._cache(self._exchange(b"LOOK\n", deadline, cancel), after)
+        if self._pending is None:
+            raise ConnectionError
+        self.last, self.raw = self._pending
+        self._pending = None
+        if self.last.frame.frame_id <= after:
+            raise ValueError("Reused picture")
+        return self.raw
+
+    def tap(self, identity, frame_id, button, deadline, cancel):
+        if not self.active(identity, deadline, cancel):
+            raise ConnectionError
+        if (
+            self._pending
+            or not self.last
+            or frame_id != self.last.frame.frame_id
+            or type(button) is not str
+            or button not in BUTTONS
+        ):
+            raise ValueError("One tap per picture")
+        self.last = None
+        message = f"TAP {identity.session} {frame_id} {button}\n".encode("ascii")
+        self._cache(self._exchange(message, deadline, cancel), frame_id)
+
+    def close(self):
+        with self._write:
+            self._closed.set()
+            self.child.stdin.close()
+
+    def release(self, identity):
+        if identity == self.identity:
+            self.close()
