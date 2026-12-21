@@ -1,6 +1,15 @@
-/* Nero's SDL2 frontend. It accepts events only from its own active gamepad.
+/* Nero's SDL2 frontend. Local pad by default; optional launch-owned pipes.
  * Build with the PS5 SDL2 development package, not the desktop compiler. */
+#if defined(__linux__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #define SDL_MAIN_HANDLED 1
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <poll.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <SDL.h>
 #include <stdint.h>
 #include <sys/time.h>
@@ -58,30 +67,160 @@ static int snapshot_open(const char *prefs)
     return 1;
 }
 
-static void snapshot_write(void)
+static int header(char *buffer)
 {
     struct timeval tv;
-    snapshot_due = 0;
-    if (!snapshot_enabled) return;
     if (gettimeofday(&tv, NULL) || tv.tv_sec <= 0) {
         event_log("capture_clock_error");
-        return;
+        return -1;
     }
     const unsigned long long ms = (unsigned long long)tv.tv_sec*1000u + tv.tv_usec/1000u;
-    FILE *out = fopen(temporary, "wb");
-    if (!out) { event_log("capture_open_error"); return; }
-    int ok = fprintf(out,
+    return snprintf(buffer, 512,
         "{\"version\":1,\"source\":\"%s\",\"build\":\"%s\",\"session\":\"%016llx\","
         "\"captured_ms\":%llu,\"frame_id\":%u,\"width\":%d,\"height\":%d,\"format\":\"RGB24\","
         "\"beat\":%u,\"scene\":\"%s\",\"background\":%u,\"counter\":%u,\"stars\":%u,\"fps\":%u}\n",
         NERO_FRAME_SOURCE, NERO_BUILD, capture_session, ms, (unsigned)app.frame_id,
         NERO_WIDTH, NERO_HEIGHT, (unsigned)app.heartbeat, nero_scene(&app),
-        app.background, (unsigned)app.counter, app.stars, (unsigned)app.fps) > 0 &&
+        app.background, (unsigned)app.counter, app.stars, (unsigned)app.fps);
+}
+
+static void snapshot_write(void)
+{
+    char buffer[512];
+    snapshot_due = 0;
+    if (!snapshot_enabled) return;
+    int n = header(buffer);
+    if (n <= 0 || n >= 512) return;
+    FILE *out = fopen(temporary, "wb");
+    if (!out) { event_log("capture_open_error"); return; }
+    int ok = fwrite(buffer, 1, (size_t)n, out) == (size_t)n &&
         fwrite(pixels, 1, sizeof pixels, out) == sizeof pixels;
     if (fclose(out) != 0 || !ok || rename(temporary, destination) != 0) {
         remove(temporary);
         event_log("capture_write_error");
     } else event_log("frame_saved");
+}
+
+/* An opt-in local transport, not proof of pairing. Only a trusted launcher
+ * may bind these pipes. They never open a listener or accept a file path. */
+static const char *guard_tap(const char *line, size_t length, const char *session,
+                             uint32_t frame, uint32_t age_ms, int focused, int *available)
+{
+    static const char *const keys[] = {
+        "cross", "circle", "triangle", "left", "right", "up", "down"
+    };
+    if (!available) return NULL;
+    const int granted = *available;
+    *available = 0;
+    if (granted != 1 || focused != 1 || !frame || age_ms > 2000u ||
+        !line || !session || length > 48 || strlen(session) != 16 ||
+        strspn(session, "0123456789abcdef") != 16) return NULL;
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+        char expected[49];
+        int n = snprintf(expected, sizeof expected, "TAP %s %u %s\n",
+                         session, (unsigned)frame, keys[i]);
+        if (n > 0 && length == (size_t)n && !memcmp(line, expected, length)) return keys[i];
+    }
+    return NULL;
+}
+
+static struct {
+    int enabled, available, requested;
+    Uint32 started, taken, frame;
+    char session[17], line[49];
+    size_t used, sent, total;
+    unsigned char packet[NERO_BYTES + 512];
+} channel;
+
+static int open_channel(void)
+{
+    for (int fd = 0; fd <= 1; ++fd) {
+        struct stat st;
+        int flags = fcntl(fd, F_GETFL);
+        if (flags < 0 || fstat(fd, &st) || !S_ISFIFO(st.st_mode) ||
+            (flags & O_ACCMODE) != (fd ? O_WRONLY : O_RDONLY) ||
+            fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) return 0;
+    }
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) return 0;
+    snprintf(channel.session, sizeof channel.session, "%016llx", capture_session);
+    channel.enabled = 1;
+    return 1;
+}
+
+static int pending_io(void)
+{
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+}
+
+/* Limit work per turn. EOF, a bad request or a lost foreground ends this
+ * private launch. Do not re-arm a previous command when focus returns. */
+static int receive_command(void)
+{
+    Uint32 now = SDL_GetTicks();
+    if (channel.available && now - channel.taken > 2000u) channel.available = 0;
+    if (channel.used >= sizeof channel.line ||
+        (channel.used && now - channel.started > 500u)) return 0;
+    ssize_t count = read(0, channel.line + channel.used, sizeof channel.line - channel.used);
+    if (count < 0) return pending_io();
+    if (!count || channel.total) return 0;
+    if (!channel.used) channel.started = now;
+    channel.used += (size_t)count;
+    if (channel.used == sizeof channel.line) return 0;
+    if (!memchr(channel.line, '\n', channel.used)) return 1;
+    if (channel.used == 5 && !memcmp(channel.line, "LOOK\n", 5)) {
+        channel.available = 0;
+    } else {
+        const char *button = guard_tap(channel.line, channel.used, channel.session,
+            channel.frame, now - channel.taken, 1, &channel.available);
+        if (!button) return 0;
+        nero_action(&app, button);
+        nero_release_all(&app);
+        event_log("tap_released");
+    }
+    channel.used = 0;
+    channel.requested = 1;
+    return 1;
+}
+
+static int send_picture(void)
+{
+    if (channel.requested) {
+        int n = header((char *)channel.packet);
+        if (n <= 0 || n >= 512) return 0;
+        channel.taken = SDL_GetTicks();
+        channel.frame = app.frame_id;
+        memcpy(channel.packet + n, pixels, sizeof pixels);
+        channel.total = (size_t)n + sizeof pixels;
+        channel.requested = 0;
+        channel.sent = 0;
+    }
+    if (!channel.total) return 1;
+    if (SDL_GetTicks() - channel.taken > 1000u) return 0;
+    /* Bounded drain, never stall the render loop awaiting a slow reader. */
+    Uint32 begin = SDL_GetTicks();
+    for (int i = 0; i < 128; ++i) {
+        ssize_t n = write(1, channel.packet + channel.sent, channel.total - channel.sent);
+        if (n < 0) {
+            if (!pending_io()) return 0;
+            /* Give a ready reader a chance to drain the pipe without paying
+             * a whole display interval for every partial write. */
+            if (SDL_GetTicks() - begin >= 3u) return 1;
+            struct pollfd p = {1, POLLOUT, 0};
+            int ready = poll(&p, 1, 1);
+            if (ready < 0) return errno == EINTR;
+            if (!ready) return 1;
+            if (!(p.revents & POLLOUT)) return 0;
+            continue;
+        }
+        if (!n) return 0;
+        channel.sent += (size_t)n;
+        if (channel.sent == channel.total) {
+            channel.total = 0;
+            channel.available = 1;
+            break;
+        }
+    }
+    return 1;
 }
 
 static void suspend_input(void)
@@ -119,6 +258,16 @@ static void route(Session *s, const SDL_Event *e)
         [SDL_CONTROLLER_BUTTON_DPAD_RIGHT] = "right"
     };
     if (!s->running) return;
+    if (channel.enabled && (e->type == SDL_APP_WILLENTERBACKGROUND ||
+        e->type == SDL_APP_DIDENTERBACKGROUND ||
+        (e->type == SDL_WINDOWEVENT && (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
+            e->window.event == SDL_WINDOWEVENT_HIDDEN || e->window.event == SDL_WINDOWEVENT_MINIMIZED)) ||
+        e->type == SDL_CONTROLLERBUTTONDOWN || e->type == SDL_CONTROLLERDEVICEREMOVED)) {
+        channel.available = 0;
+        s->running = 0;
+        nero_release_all(&app);
+        return;
+    }
     switch (e->type) {
     case SDL_QUIT: case SDL_APP_TERMINATING:
         s->running = 0;
@@ -167,7 +316,7 @@ static int present(SDL_Renderer *renderer, SDL_Texture *frame)
     return 1;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     Session s = {NULL, -1, 1, 1};
     SDL_Window *window = NULL;
@@ -182,10 +331,20 @@ int main(void)
     prefs = SDL_GetPrefPath("Nero", "StarTrail");
     nero_init_at(&app, event_log, prefs);
     if (!snapshot_open(prefs)) event_log("capture_unavailable");
+    if (argc == 2 && !strcmp(argv[1], "--nero-private-pipe-v1")) {
+        if (!snapshot_enabled || !open_channel()) goto end;
+        snapshot_enabled = snapshot_due = 0;
+    }
+    /* Offscreen PC tests have no desktop to switch into fullscreen. A failed
+     * accelerated context here destroys focus before the first picture. */
+    const int offscreen = !strcmp(NERO_FRAME_SOURCE, "host") &&
+        SDL_GetCurrentVideoDriver() && !strcmp(SDL_GetCurrentVideoDriver(), "dummy");
     window = SDL_CreateWindow("Nero", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                              1920, 1080, SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN_DESKTOP);
+                              offscreen ? NERO_WIDTH : 1920, offscreen ? NERO_HEIGHT : 1080,
+                              SDL_WINDOW_SHOWN | (offscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP));
     if (!window) goto end;
-    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    renderer = SDL_CreateRenderer(window, -1, offscreen ? SDL_RENDERER_SOFTWARE :
+                                  SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) renderer = SDL_CreateRenderer(window, -1, 0);
     if (!renderer || SDL_RenderSetLogicalSize(renderer, NERO_WIDTH, NERO_HEIGHT) != 0) goto end;
     frame = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING,
@@ -197,15 +356,21 @@ int main(void)
         Uint32 now = SDL_GetTicks();
         for (int n=0; n<128 && s.running && SDL_PollEvent(&e); ++n) route(&s, &e);
         if (!s.running) break;
-        if (s.pad && !SDL_GameControllerGetAttached(s.pad)) detach(&s);
+        if (s.pad && !SDL_GameControllerGetAttached(s.pad)) {
+            if (channel.enabled) break;
+            detach(&s);
+        }
         if (!s.pad && now-last_scan >= 1000u) {
             int count = SDL_NumJoysticks();
             for (int i=0; !s.pad && i<count; ++i) attach(&s, i);
             last_scan = now;
         }
         if (!s.focused) { prev = now; SDL_Delay(40); continue; }
+        if (channel.enabled && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS)) break;
+        if (channel.enabled && !receive_command()) { event_log("channel_closed"); break; }
         nero_tick(&app, now-prev); prev = now;
         if (!present(renderer, frame)) goto end;
+        if (channel.enabled && !send_picture()) { event_log("channel_write_error"); break; }
         if (app.frame_id == 1) event_log("first_present");
         if (now-last_log >= 1000u) { event_log("heartbeat"); last_log = now; }
         Uint32 used = SDL_GetTicks()-now;
