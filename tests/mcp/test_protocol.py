@@ -53,6 +53,37 @@ START = (rpc('initialize', 1, protocolVersion='2025-06-18'),
          rpc('notifications/initialized'))
 
 
+class StdioIds(unittest.TestCase):
+    def setUp(self):
+        path = SOURCE.parent / 'tests' / 'bridge' / 'check_stdio.py'
+        spec = importlib.util.spec_from_file_location('nero_bridge_test', path)
+        assert spec is not None and spec.loader is not None
+        self.bridge = importlib.util.module_from_spec(spec)
+        with patch.object(sys, 'path', sys.path.copy()):
+            spec.loader.exec_module(self.bridge)
+
+    def test_tool_calls_do_not_reuse_request_ids(self):
+        response = {'isError': False, 'content': [{'type': 'text', 'text': '{"ok":true}'}]}
+        process = object()
+        with patch.object(self.bridge, 'rpc', return_value=response) as invoke:
+            for _ in range(160):
+                self.bridge.call(process, 'doctor')
+        ids = [req.args[1] for req in invoke.call_args_list]
+        self.assertEqual(len(ids), 160)
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertFalse({0, 1}.intersection(ids))  # initialize and tools/list
+
+    def test_rpc_error_identifies_code_without_reflecting_server_details(self):
+        from types import SimpleNamespace
+        error = {'code': -32600, 'message': 'private text', 'data': 'private detail'}
+        raw = json.dumps({'jsonrpc': '2.0', 'id': 7, 'error': error}).encode() + b'\n'
+        process = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(raw))
+        with patch.object(self.bridge.select, 'select', return_value=([process.stdout], [], [])):
+            with self.assertRaisesRegex(AssertionError, r'^MCP request 7 failed: -32600$'):
+                self.bridge.rpc(process, 7, 'tools/call')
+        self.assertEqual(len(process.stdin.getvalue().splitlines()), 1)
+
+
 class LocalAdapter:
     paired = True
     capabilities = core.CAPS
