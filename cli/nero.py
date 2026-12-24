@@ -65,6 +65,10 @@ def main(argv=None):
     native.add_argument("--sdk-dir", type=Path, required=True, help="trusted local SDK root")
     native.add_argument("--out", type=Path, required=True,
                         help="existing private folder outside the source and SDK")
+    display = subs.add_parser("read-display", help="check two Star Trail .ppm pictures (source preview)")
+    display.add_argument("--build", required=True, help="16-digit build ID from the build receipt")
+    display.add_argument("first", type=Path, help="earlier full picture")
+    display.add_argument("second", type=Path, help="later full picture")
     run = subs.add_parser("run", help="run the PC visual walkthrough (source preview, Ubuntu)")
     run.add_argument("--host-demo", action="store_true", required=True,
                      help="explicitly use the disposable PC example, never the console")
@@ -93,6 +97,11 @@ def main(argv=None):
         if sys.version_info < (3, 12):
             raise projects.Error("Python 3.12 or newer required")
         match args.command:
+            case "read-display":
+                reader = ROOT / "adapters/display.py"
+                if not reader.is_file():
+                    raise projects.Error("Run read-display from the full source preview.")
+                result = json.dumps(bundled(reader).compare(args.first, args.second, args.build))
             case "run":
                 demo = ROOT / "host/walkthrough.py"
                 if not demo.is_file():

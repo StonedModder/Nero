@@ -42,4 +42,21 @@ cc -std=c11 -O2 native/nero.c tests/native/test_g19.c -o ../display-check/check-
 
 If you see **GL setup** or a missing library, use the regular button check above instead. That checks the smaller pictures only. Use a fresh folder for each attempt.
 
+## Check which build made two pictures
+
+The full-size Star Trail demo draws a small black and white strip near the lower right. It shows which version drew the picture and the picture number. You do not need Remote Play to read it.
+
+1. Finish the PC check above. Stay in the Nero source folder in Ubuntu.
+2. Run this command with the two pictures in the order you captured them:
+
+```sh
+python3 -IB cli/nero.py read-display --build 746573742d676c31 ../display-check/menu.ppm ../display-check/settings.ppm
+```
+
+3. Look for `frame_id` **1** followed by **3**. This example uses the PC test build. `authenticated: false` is normal. A picture can come from a recording. It cannot confirm the console, prove a live connection or let you send buttons.
+
+For your own build, use the 16 characters beside `build` in your build result instead. Choose two full pictures from the same run. Save each as a plain binary PPM file (P6, 255, no comments), 16:9 from 960 × 540 to 3840 × 2160. Remove any borders around the video, not parts of the picture.
+
+If the strip is unclear, hide any overlays and capture again. If the number did not advance, check the order and take two new pictures a second apart.
+
 Next: [[Test a game]] · [[Start Here]]

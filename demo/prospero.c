@@ -366,11 +366,49 @@ static int display_open(DisplayGL *d, SDL_Window *window)
            glGetError() == GL_NO_ERROR;
 }
 
+#ifdef NERO_DISPLAY_TAG
+/* N1 | build (8 bytes) | frame (4 bytes) | CRC16-CCITT, all MSB first.
+ * Readable through scaled HDMI. A diagnostic, not proof of identity. */
+static int display_stamp(uint8_t *rgb, uint32_t frame)
+{
+    static const char build[] = NERO_BUILD;
+    uint8_t data[16] = {'N', '1'};
+    if (sizeof(build) != 17) return 0;
+    for (unsigned i = 0; i < 16; ++i) {
+        unsigned char c = (unsigned char)build[i];
+        unsigned v;
+        if ('0' <= c && c <= '9') v = c - '0';
+        else if ('a' <= c && c <= 'f') v = c - 'a' + 10;
+        else return 0;
+        data[2 + i / 2] |= (uint8_t)(v << (i % 2 ? 0 : 4));
+    }
+    for (unsigned i = 0; i < 4; ++i) data[10 + i] = (uint8_t)(frame >> (24 - 8*i));
+    uint16_t crc = 0xffffu;
+    for (unsigned i = 0; i < 14; ++i) {
+        crc ^= (uint16_t)data[i] << 8;
+        for (unsigned j = 0; j < 8; ++j)
+            crc = (uint16_t)((crc << 1) ^ ((crc & 0x8000u) ? 0x1021u : 0));
+    }
+    data[14] = (uint8_t)(crc >> 8);
+    data[15] = (uint8_t)crc;
+    for (unsigned bit = 0; bit < 128; ++bit) {
+        unsigned x = 342 + 3 * (bit % 32), y = 255 + 3 * (bit / 32);
+        int shade = (data[bit / 8] & (0x80u >> (bit % 8))) ? 232 : 24;
+        for (unsigned row = y; row < y + 3; ++row)
+            memset(rgb + 3 * (NERO_WIDTH * row + x), shade, 9);
+    }
+    return 1;
+}
+#endif
+
 static int display_draw(const DisplayGL *d)
 {
     /* Upload only the logical surface. Scale and flip the top-down image in
      * one nearest-neighbour blit; no full-size CPU buffer or readback. */
     nero_render(&app, pixels);
+#ifdef NERO_DISPLAY_TAG
+    if (!display_stamp(pixels, app.frame_id)) return 0;
+#endif
     glBindTexture(GL_TEXTURE_2D, d->texture);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, NERO_WIDTH, NERO_HEIGHT, GL_RGB, GL_UNSIGNED_BYTE, pixels);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, d->reader);
