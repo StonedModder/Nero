@@ -18,6 +18,16 @@ py -3 -I -B mcp\server.py --doctor
 
 **No Nero tools listed?** Use step 2 to check the folder and Python version. See [[Reference]] for editor setup. If the editor only has the standalone server, use the PC example below for buttons and pictures. You do not need Remote Play or a capture card.
 
+## Remember a console on this PC
+
+If your development tools already saved one address for Nero, go straight to step 2. This is a local address book, not a sign-in. It does not give Nero permission to press buttons.
+
+1. To save a new address, run `py -3 -IB cli\nero.py device add living-room -` from the original Nero folder. Enter the local address when the cursor waits. Use a name of up to 32 lowercase letters, digits or hyphens, starting with a letter. Nero saves the address only after a **ready** or **standby** answer. Look for `"saved":true`.
+2. Run `py -3 -IB cli\nero.py device status`. Nero checks the only saved console. It never searches the network.
+3. If you see **choose_profile**, use `py -3 -IB cli\nero.py device status --profile living-room`. If you see **no_profile**, add the console first. **profile_exists** means the original address was not replaced.
+
+Nero stores each address as plain text, not a password, in `%USERPROFILE%\.nero-devices` on Windows or `~/.nero-devices` on Linux. A host can set `NERO_DEVICE_HOME` to an absolute private folder outside a repository instead. **unsafe_store** means to check that folder, its permissions and the file. On WSL, keep the profiles in your Linux home folder. Windows-mounted folders may not support private permissions. Never use a shared folder, link or shortcut. To forget a console, remove just its own file (for example, `living-room.nero`). Removing the PC tools leaves this folder alone.
+
 ## Check whether your PS5 answers
 
 This is optional. It checks one console on your home network. It cannot pair, wake the console, start an app or take a picture.

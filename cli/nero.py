@@ -76,7 +76,14 @@ def main(argv=None):
         "status", help="ask one console whether it is ready or in standby",
         description="One local status check. Does not verify app access or pairing.",
     )
-    status.add_argument("address", metavar="ADDRESS", help="local IPv4 address, or - to read one line from standard input")
+    target = status.add_mutually_exclusive_group()
+    target.add_argument("address", metavar="ADDRESS", nargs="?",
+                        help="local IPv4 address or - for stdin; omit for one saved console")
+    target.add_argument("--profile", help="select one saved console by name")
+    add = commands.add_parser("add", help="check and save a local address without pairing",
+                              description="Check one PS5 before saving its local address. Does not pair.")
+    add.add_argument("profile", metavar="NAME", help="short name such as living-room")
+    add.add_argument("address", metavar="ADDRESS", help="local IPv4 address, or - for stdin")
     for name in ("install", "uninstall"):
         subs.add_parser(name, help=name + " local host tools").add_argument(
             "folder", metavar="DIR"
@@ -92,13 +99,10 @@ def main(argv=None):
                     raise projects.Error("Run the PC walkthrough from the full source preview in Ubuntu.")
                 result = bundled(demo).run(args.evidence)
             case "device":
-                address = args.address
-                if address == "-":
-                    address = sys.stdin.readline(32).rstrip("\r\n")
                 adapter = ROOT / "adapters/presence.py"
                 if not adapter.is_file():
                     raise projects.Error("Missing status check; restore the full Nero folder.")
-                reply = bundled(adapter).probe(address)
+                reply = bundled(ROOT / "host/devices.py").check(args, bundled(adapter).probe)
                 print(json.dumps(reply, separators=(",", ":")))
                 return 0 if reply["ok"] else 1
             case "help":

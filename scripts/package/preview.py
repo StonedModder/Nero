@@ -40,6 +40,7 @@ docs/Nero/When something goes wrong.md
 docs/RESEARCH.md
 docs/SECURITY.md
 docs/TESTING.md
+host/devices.py
 host/projects.py
 host/walkthrough.py
 integration/channel.py
