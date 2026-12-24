@@ -13,7 +13,7 @@ The driver must authenticate the device using the approved development facility 
 1. Pin the approved binary digest independently. Use an unlinked build folder directly under the configured root, containing `nero.elf` and `build.json`. The host checks target, source hashes, build ID and digest, then checks the immutable bytes it hands to the driver again.
 2. Acquire one exclusive lock before calling the driver. Authenticate, save an app-only restore point, launch, and match the live app, session and build. An unsuccessful launch requires recovery too.
 3. Reject old, mismatched or malformed frames and a second input on the same picture. Stop the session on lost focus. No commands target the console menu or other titles.
-4. Release input and close the connection on exit. On failed launch, rejected driver operation, cancellation or an exception leaving the lease, attempt to restore only the saved app checkpoint. Cleanup is serialized behind outstanding calls. A caller can time out before cleanup completes.
+4. Release input and close the connection on exit. On failed launch, rejected driver operation, cancellation or an exception leaving the lease, attempt to restore only the saved app checkpoint. Cleanup is serialized behind outstanding calls. A normal exit waits at most 2.2 seconds for the final worker: one second each for release and close, plus scheduling time. A failed operation waits only 0.2 seconds for that worker before returning the error. Recovery can continue with the lock held. An overdue or failed cleanup operation leaves the lock in place. An expiry during local build verification takes no device lock.
 
 ## Recovery and privacy
 
