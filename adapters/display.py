@@ -20,8 +20,18 @@ def read_tag(rgb, width, height, expected_build):
             or len(rgb) != width * height * 3):
         raise ValueError('Use an uncropped 16:9 RGB picture, 960x540 to 3840x2160.')
     # Check image contrast independently of the stripe in the bottom margin.
-    content = rgb[:3 * width * (height * 9 // 10):51]
-    if max(content) - min(content) < 22:
+    # Compare the 1st and 99th luminance percentiles on a fixed grid. An
+    # isolated bright pixel or damaged scanline must not rescue a blank feed.
+    luminance = []
+    columns = [(2 * x + 1) * width // 320 for x in range(160)]
+    for row in range(128):
+        y = (2 * row + 1) * 9 * height // 2560
+        for x in columns:
+            off = 3 * (y * width + x)
+            luminance.append((rgb[off] + 2 * rgb[off + 1] + rgb[off + 2]) // 4)
+    luminance.sort()
+    trim = len(luminance) // 100
+    if luminance[-1 - trim] - luminance[trim] < 22:
         raise ValueError('Blank picture. Check the video source.')
     packet = bytearray(16)
     for bit in range(128):

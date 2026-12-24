@@ -22,7 +22,10 @@ def synthetic(width=960, frame=1, corrupt=False, dim=False):
     height = width * 9 // 16
     scale = width // 480
     pic = bytearray(bytes([10]) * (width * height * 3))
-    pic[:width * 30] = bytes([250]) * (width * 30)
+    # Scale the ten logical test rows with the source. Ten physical rows
+    # alone occupy under 1% of a 4K frame and correctly fail the noise test.
+    band = width * 30 * scale
+    pic[:band] = bytes([250]) * band
     tag = b'N1' + bytes.fromhex(BUILD) + frame.to_bytes(4, 'big')
     tag += binascii.crc_hqx(tag, 65535).to_bytes(2, 'big')
     for i, val in enumerate(tag):
@@ -58,9 +61,28 @@ class Display(unittest.TestCase):
 
     def test_blank_except_stripe(self):
         pic = synthetic()
-        pic[:960 * 30] = bytes([10]) * (960 * 30)
+        pic[:960 * 60] = bytes([10]) * (960 * 60)
         with self.assertRaisesRegex(ValueError, 'Blank'):
             display.read_tag(pic, 960, 540, BUILD)
+
+    def test_noisy_blank(self):
+        for width in (960, 1920):
+            pic = synthetic(width)
+            band = width * 30 * (width // 480)
+            pic[:band] = bytes([10]) * band
+            pic[0] = 255  # Single outlier reported in QA.
+            with self.assertRaisesRegex(ValueError, 'Blank'):
+                display.read_tag(pic, width, width * 9 // 16, BUILD)
+            pic[0:width * 3] = bytes([255]) * (width * 3)
+            with self.assertRaisesRegex(ValueError, 'Blank'):
+                display.read_tag(pic, width, width * 9 // 16, BUILD)
+
+    def test_4k_ten_bright_lines_are_not_a_picture(self):
+        width = 3840
+        pic = synthetic(width)
+        pic[width * 30:width * 240] = bytes([10]) * (width * 210)
+        with self.assertRaisesRegex(ValueError, 'Blank'):
+            display.read_tag(pic, width, 2160, BUILD)
 
     def test_malformed_files(self):
         with tempfile.TemporaryDirectory() as folder:
