@@ -24,6 +24,7 @@ from security.paired import Launcher
 class Bridge:
     """One process, one bound session. Never return pixels from another call."""
     def __init__(self, session, *, require_picture=False):
+        self.image_gate = require_picture
         self.require_picture = require_picture
         self.session = session
         self.host = session.identity.source == 'host'
@@ -41,7 +42,8 @@ class Bridge:
                                    'description': 'Include the matching PNG instead of just metadata.'}
             if name == 'input':
                 fields['scope'] = {'type': 'string', 'const': self.scope}
-                tool['description'] += '. Capture first; one tap per fresh picture.'
+                tool['description'] += ('. Request capture with image=true before each tap.' if self.image_gate
+                                        else '. Capture first; one tap per fresh picture.')
         return tools
 
     def dispatch(self, request, stop):
@@ -58,6 +60,8 @@ class Bridge:
             # An internal first-frame check is not the caller's observation.
             if self.require_picture and op == 'input':
                 return server.core.error('stale_frame'), []
+            if self.image_gate and op in ('capture', 'input'):
+                self.require_picture = True
             result = server.core.dispatch(message, stop)
             if not result.get('ok'):
                 return result, []
@@ -70,8 +74,6 @@ class Bridge:
             if 'input_scope' in result:
                 result['input_scope'] = self.scope
             if not image:
-                if op == 'capture':
-                    self.require_picture = False
                 return result, []
             shot = self.session.latest
             if not shot or shot.compact() != result['frame']:

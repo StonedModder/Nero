@@ -165,9 +165,16 @@ class Security(TestCase):
             self.assertEqual(bridge.dispatch(req, self.stop)[0]['error'], 'stale_frame')
             self.assertNotIn('tap', self.stub.calls)
             sleep(0.01)
+            meta, images = bridge.dispatch({'version': 1, 'operation': 'capture', 'image': False}, self.stop)
+            self.assertTrue(meta['ok'] and not images)
+            self.assertEqual(bridge.dispatch(req, self.stop)[0]['error'], 'stale_frame')
+            self.assertNotIn('tap', self.stub.calls)
+            sleep(0.01)
             result, images = bridge.dispatch({'version': 1, 'operation': 'capture', 'image': True}, self.stop)
             self.assertTrue(result['ok'] and images)
             self.assertTrue(bridge.dispatch(req, self.stop)[0]['ok'])
+            self.assertEqual(self.stub.calls.count('tap'), 1)
+            self.assertEqual(bridge.dispatch(req, self.stop)[0]['error'], 'stale_frame')
             self.assertEqual(self.stub.calls.count('tap'), 1)
         with patch.object(startrail.server, 'serve', side_effect=use) as fake:
             startrail.serve_device(self.pair.device, [(self.pair.device, self.stub, False)],

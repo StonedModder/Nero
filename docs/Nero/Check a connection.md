@@ -65,6 +65,6 @@ Return to [[Start Here]].
 
 1. Use the host that already manages your development console and supports Nero’s automatic connection. The standalone PC preview has no console driver. A **Ready** network reply alone is not enough.
 2. Start Star Trail from that host. Nero asks the host to verify the selected console and the app build. It checks a fresh, nonblank picture before opening the connection. You do not need a Remote Play viewer for this path.
-3. Ask for a new picture before sending a button. If you see **No enrolled console driver**, check that the host supports the selected console. If you see **Ambiguous console**, the host has more than one matching entry. Do not pick a different console to work around it.
+3. Ask for a new picture with **image** set to **true** before each button. A frame number alone does not count. If you see **No enrolled console driver**, check that the host supports the selected console. If you see **Ambiguous console**, the host has more than one matching entry. Do not pick a different console to work around it.
 
 This path has been checked with a test driver only. Return to [[Start Here]].
