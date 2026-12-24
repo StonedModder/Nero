@@ -60,3 +60,11 @@ The pictures above come from the PC app. The check also tests a private connecti
 A development host can pass pictures and button presses through a private connection it opens when it starts Star Trail. This route does not need Remote Play. The host must still pair with the app and confirm the running build. The PC command does not do that. If the host loses the app or reports a different build, reconnect through that host and request a new picture before pressing a button.
 
 Return to [[Start Here]].
+
+## When a development host starts the app for you
+
+1. Use the host that already manages your development console and supports Nero’s automatic connection. The standalone PC preview has no console driver. A **Ready** network reply alone is not enough.
+2. Start Star Trail from that host. Nero asks the host to verify the selected console and the app build. It checks a fresh, nonblank picture before opening the connection. You do not need a Remote Play viewer for this path.
+3. Ask for a new picture before sending a button. If you see **No enrolled console driver**, check that the host supports the selected console. If you see **Ambiguous console**, the host has more than one matching entry. Do not pick a different console to work around it.
+
+This path has been checked with a test driver only. Return to [[Start Here]].
