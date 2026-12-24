@@ -1,17 +1,46 @@
 """Nero offline PC host command line."""
 
 import argparse
+import importlib.util
 from pathlib import Path
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from host import projects  # noqa: E402 - resolved relative to this installation
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def bundled(path):
+    # Neither host nor demo is a package. Don't search the caller's project.
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+projects = bundled(ROOT / "host/projects.py")
+
+
+def build_native(sdk, out):
+    script = ROOT / "demo/build_prospero.py"
+    if not script.is_file():
+        raise projects.Error(
+            "Missing demo/build_prospero.py; run build-native from the full "
+            "source checkout, not the PC installation."
+        )
+    builder = bundled(script)
+    for name in builder.INPUTS:
+        if not (ROOT / name).is_file():
+            raise projects.Error(f"Missing {name}; restore the full source checkout.")
+    for option, folder in (("--sdk-dir", sdk), ("--out", out)):
+        if not folder.is_dir():
+            raise projects.Error(f"{option} must be an existing directory: {folder}")
+    builder.build(sdk, out)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="nero", description="Offline PC host; native PS5 unsupported"
+        prog="nero", description="Offline builds only; console deployment unsupported"
     )
     subs = parser.add_subparsers(dest="command", required=True)
     for name, help_text in {
@@ -29,6 +58,12 @@ def main(argv=None):
     subs.add_parser("build", help="build a PC artifact").add_argument(
         "--clean", action="store_true"
     )
+    native = subs.add_parser(
+        "build-native", help="cross-build the bundled PS5 demo (source checkout only)"
+    )
+    native.add_argument("--sdk-dir", type=Path, required=True, help="trusted local SDK root")
+    native.add_argument("--out", type=Path, required=True,
+                        help="existing private folder outside the source and SDK")
     for name in ("install", "uninstall"):
         subs.add_parser(name, help=name + " local host tools").add_argument(
             "folder", metavar="DIR"
@@ -47,6 +82,9 @@ def main(argv=None):
                 result = projects.init(args.name, args.template)
             case "build":
                 result = projects.build(clean=args.clean)
+            case "build-native":
+                build_native(args.sdk_dir, args.out)
+                return 0  # The builder prints the JSON receipt.
             case "test":
                 result = projects.build(check=True)
             case "history" | "restore":
@@ -57,7 +95,7 @@ def main(argv=None):
                 )
         print(result)
         return 0
-    except (projects.Error, OSError, ValueError) as exc:
+    except (projects.Error, OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"nero: {exc}", file=sys.stderr)
         return 1
 

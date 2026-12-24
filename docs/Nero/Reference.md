@@ -32,6 +32,22 @@ For editors that use a JSON file with a `mcpServers` group of entries, Nero's op
 
 To see the options without editing anything, run `py -3 -I -B mcp\install.py --help`. Don't use this tool for other settings formats.
 
+## Build the bundled PS5 demo offline
+
+Use the full Nero source folder, not the installed PC tools. This builds the demo, not your current project. It doesn't install anything or contact a console. The PC `doctor` command checks only the PC tools.
+
+1. Open Ubuntu in WSL in the source folder. You need Python 3.12 or later, `readelf`, `nm` and a trusted local SDK. Nero doesn't include the SDK.
+2. Find the SDK folder containing `ps5-payload-sdk`, `sdl2-ps5` and `ps5-opengl-sdk-1.0.2`. Choose an existing private output folder outside both Nero and the SDK.
+3. Replace both example paths with your Linux paths and run:
+
+```sh
+python3 -IB cli/nero.py build-native --sdk-dir "/path/to/sdk" --out "/path/to/output"
+```
+
+Look for `"target": "x86_64-sie-ps5"` and the `file` path in the JSON result. Each successful build creates a new `nero-` folder with `nero.elf` and its `build.json` record. This confirms a build, not a console test.
+
+If `demo/build_prospero.py` or a source file is missing, reopen the complete source folder. For `Missing development component`, check the SDK root and the named file. If Nero rejects `--out`, create a separate writable folder and try again.
+
 ## Update or remove Nero
 
 Use [[Set up Nero]] to remove the tools only when finished. Keep your own projects and any backups. Extract a newer preview into a **new** folder, then repeat setup there. Do not overwrite an old project.
