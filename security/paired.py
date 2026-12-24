@@ -22,6 +22,8 @@ import uuid
 from integration.session import BUTTONS, Identity, decode, tag, verify_build
 
 APP = 'Nero.StarTrail'
+_CLEANUP_SECONDS = 1.0
+_DRAIN_GRACE = 0.2
 Required = frozenset(('launch', 'observe', 'tap', 'restore'))
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -205,7 +207,7 @@ class _Lease:
         return self._focused(identity, deadline, cancel, act)
 
     def _cleanup(self, name, *args):
-        end = monotonic()+1
+        end = monotonic() + _CLEANUP_SECONDS
         try:
             ack = getattr(self.driver, name)(*args, end, Event())
             if ack is not None and ack is not True:
@@ -253,7 +255,11 @@ class _Lease:
                         self.report.record('cleanup_failed')
         worker = Thread(target=finish_locked, daemon=True)
         worker.start()
-        worker.join(.2)
+        # On success, release and close each have their own deadline. A short
+        # drain grace alone can reject a compliant driver. Errors still return
+        # promptly: the worker owns the lock until recovery actually completes.
+        wait = _DRAIN_GRACE if rollback else 2 * _CLEANUP_SECONDS + _DRAIN_GRACE
+        worker.join(wait)
         if not rollback and (worker.is_alive() or self.unsafe):
             raise Unavailable('Cleanup not confirmed; check the development facility')
 

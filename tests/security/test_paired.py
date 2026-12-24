@@ -273,21 +273,81 @@ class Security(TestCase):
             link.tap(i, 2, 'up', monotonic()+1, self.stop)
         self.assertNotIn('tap', self.stub.calls)
 
+    def test_timeout_during_verification_never_claims_device(self):
+        from unittest.mock import patch
+        from security import paired
+        verified = Event()
+        verify = paired.verify_build
+        def verify_then_expire(*args):
+            result = verify(*args)
+            verified.set()
+            return result
+        with patch.object(paired, 'verify_build', verify_then_expire), \
+             patch.object(paired, 'monotonic', lambda: 11 if verified.is_set() else 0):
+            with self.assertRaises(TimeoutError), self.driver.lease(APP, self.binary, self.art, 10, self.stop):
+                self.fail()
+        self.assertTrue(verified.is_set())
+        self.assertFalse(self.lock.exists())
+        self.assertEqual(self.stub.calls, [])
+
     def test_driver_timeout_quarantines_busy_device(self):
+        from unittest.mock import patch
+        from security import paired
+        # Advance only the lease clock, only after the driver has entered.
+        # Hashing files on a mounted volume is not part of driver latency.
         wait = Event()
         self.addCleanup(wait.set)
-        self.stub.authenticate = lambda deadline, cancel: wait.wait(1.8)
-        start = monotonic()
-        with self.assertRaises(TimeoutError), self.driver.lease(APP, self.binary, self.art, start+0.15, self.stop):
-            self.fail()
-        self.assertLess(monotonic()-start, 1.15)
-        self.assertTrue(self.lock.exists())
+        entered = []
+        def busy(deadline, cancel):
+            entered.append(monotonic())
+            wait.wait(4)
+            return self.pair
+        self.stub.authenticate = busy
+        with patch.object(paired, 'monotonic', lambda: 11 if entered else 0):
+            with self.assertRaises(TimeoutError), self.driver.lease(APP, self.binary, self.art, 10, self.stop):
+                self.fail()
+            self.assertEqual(len(entered), 1)
+            self.assertLess(monotonic() - entered[0], 1.15)
+            self.assertTrue(self.lock.exists())
+            self.assertNotIn('close', self.stub.calls)
         wait.set()
         for _ in range(100):
             if not self.lock.exists():
                 break
             sleep(.02)
         self.assertFalse(self.lock.exists())
+        self.assertEqual(self.stub.calls, ['close'])
+
+    def test_confirmed_close_within_driver_budget(self):
+        closed = Event()
+        def slow_close(deadline, cancel):
+            sleep(.35)
+            self.stub.record('close')
+            closed.set()
+            return True
+        self.stub.close = slow_close
+        try:
+            with self.lease():
+                self.assertTrue(self.lock.exists())
+        finally:
+            # Let the old implementation finish its worker on regression.
+            if not closed.is_set():
+                closed.wait(1)
+                sleep(.05)
+        self.assertTrue(closed.is_set())
+        self.assertFalse(self.lock.exists())
+        self.assertEqual(self.stub.calls[-2:], ['release', 'close'])
+
+    def test_late_close_keeps_lock(self):
+        def late_close(deadline, cancel):
+            sleep(1.08)
+            self.stub.record('close')
+            return True
+        self.stub.close = late_close
+        with self.assertRaises(Unavailable), self.lease():
+            pass
+        self.assertEqual(self.stub.calls[-2:], ['release', 'close'])
+        self.assertTrue(self.lock.exists())
 
     def test_stalled_cleanup_is_not_success(self):
         self.stub.fail = 'release'
