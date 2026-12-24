@@ -22,3 +22,14 @@ If cleanup fails, the lock remains. Keep the device idle. Verify the owner and s
 The report keeps only timestamps and approved event names. Do not export private builds, screenshots, driver logs, lock contents or tracebacks. No SDK or driver is bundled. The host checks use only Python's standard library and the local modules in this checkout.
 
 From the project folder, run `py -3 -I -B -m unittest discover -s tests/security -v`. These are controlled driver tests, not physical device results.
+
+## Automatic host binding
+
+`mcp/startrail.py` exposes `connect_device` (context manager) and `serve_device` (stdio). A trusted host supplies its local enrollment registry as tuples of `(pinned_device_id, driver, use_private_pipes)`, plus its independently configured target ID, build root, device lock, report, folder, approved hash and cancellation event. Keep all of these local, outside editor tools. This selects an existing authorization; it does not grant new permissions or treat a discovered name or IP as identity. Use the same shared device lock for every path. The example below describes the host API, not a standalone console command:
+
+```python
+with connect_device(target_id, registry, builds, lock, report, folder, approved_sha, cancel) as app:
+    first = app.latest.frame
+```
+
+The host driver must authenticate the peer inside the lease. Missing and duplicate enrollments fail without launching. A stale, missing or uniform initial image aborts startup. On stdio, the client must still capture before sending input. No Remote Play client is part of this path. The PC tests use a controlled driver; they do not verify a physical device.

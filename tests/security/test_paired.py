@@ -11,6 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "mcp"))
 from integration.session import Identity, INPUTS, digest
 from integration.pilot import open_app
 from security.paired import APP, Pair, Launcher, Report, Required, Unavailable
@@ -100,6 +101,86 @@ class Security(TestCase):
 
     def lease(self):
         return self.driver.lease(APP, self.binary, self.art, monotonic()+5, self.stop)
+
+    def auto(self, entries=None):
+        from startrail import connect_device
+        if entries is None:
+            entries = [(self.pair.device, self.stub, False)]
+        return connect_device(self.pair.device, entries, self.root, self.lock,
+                              self.report, self.folder, self.art, self.stop)
+
+    def picture(self):
+        original = self.stub.read
+        self.stub.read = lambda *args: original(*args)[:-3] + b'xyz'
+
+    def test_auto_only_one_driver_and_fresh_image(self):
+        self.picture()
+        entries = [('another', None, False), (self.pair.device, self.stub, False)]
+        with self.auto(entries) as session:
+            self.assertTrue(session.paired and self.lock.exists())
+            self.assertEqual(session.latest.frame.frame_id, 1)
+            self.assertEqual(self.stub.calls[:3], ['authenticate', 'checkpoint', 'launch'])
+            self.assertNotIn('tap', self.stub.calls)
+        self.assertEqual(self.stub.calls[-2:], ['release', 'close'])
+        self.assertFalse(self.lock.exists())
+
+    def test_auto_missing_duplicate_and_cancelled(self):
+        entry = (self.pair.device, self.stub, False)
+        for entries in [[], [('another', self.stub, False)], [entry, entry]]:
+            with self.assertRaises(Unavailable), self.auto(entries):
+                self.fail()
+        with self.assertRaises(ValueError), self.auto([(self.pair.device, self.stub, 1)]):
+            self.fail()
+        self.stop.set()
+        with self.assertRaises(InterruptedError), self.auto():
+            self.fail()
+        self.assertEqual(self.stub.calls, [])
+
+    def test_auto_denies_wrong_device_or_permission_before_launch(self):
+        for peer in [replace(self.pair, device='other'), replace(self.pair, permissions=frozenset()),
+                     replace(self.pair, app='other'), None]:
+            self.stub.pair = peer
+            with self.assertRaises(PermissionError), self.auto():
+                self.fail()
+        self.assertNotIn('checkpoint', self.stub.calls)
+        self.assertFalse(self.lock.exists())
+
+    def test_auto_blank_and_stale_rollback(self):
+        original = self.stub.read
+        for stale in (False, True):
+            if stale:
+                self.stub.read = lambda *args: original(*args).replace(b'"captured_ms": ', b'"captured_ms": -')
+            with self.assertRaises(Unavailable), self.auto():
+                self.fail()
+            self.assertIn('rollback', self.stub.calls)
+            self.assertFalse(self.lock.exists())
+            self.stub.calls.clear()
+
+    def test_auto_mcp_requires_client_observation(self):
+        from unittest.mock import patch
+        import startrail
+        self.picture()
+        def use(bridge):
+            req = {'version': 1, 'operation': 'input', 'button': 'cross'}
+            self.assertEqual(bridge.dispatch(req, self.stop)[0]['error'], 'stale_frame')
+            self.assertNotIn('tap', self.stub.calls)
+            sleep(0.01)
+            meta, images = bridge.dispatch({'version': 1, 'operation': 'capture', 'image': False}, self.stop)
+            self.assertTrue(meta['ok'] and not images)
+            self.assertEqual(bridge.dispatch(req, self.stop)[0]['error'], 'stale_frame')
+            self.assertNotIn('tap', self.stub.calls)
+            sleep(0.01)
+            result, images = bridge.dispatch({'version': 1, 'operation': 'capture', 'image': True}, self.stop)
+            self.assertTrue(result['ok'] and images)
+            self.assertTrue(bridge.dispatch(req, self.stop)[0]['ok'])
+            self.assertEqual(self.stub.calls.count('tap'), 1)
+            self.assertEqual(bridge.dispatch(req, self.stop)[0]['error'], 'stale_frame')
+            self.assertEqual(self.stub.calls.count('tap'), 1)
+        with patch.object(startrail.server, 'serve', side_effect=use) as fake:
+            startrail.serve_device(self.pair.device, [(self.pair.device, self.stub, False)],
+                                   self.root, self.lock, self.report, self.folder, self.art, self.stop)
+            fake.assert_called_once()
+        self.assertFalse(self.lock.exists())
 
     def test_open_app_release_and_exclusion(self):
         with open_app(self.driver, self.folder, self.art, self.stop) as session:

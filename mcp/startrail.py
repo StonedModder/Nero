@@ -23,7 +23,9 @@ from security.paired import Launcher
 
 class Bridge:
     """One process, one bound session. Never return pixels from another call."""
-    def __init__(self, session):
+    def __init__(self, session, *, require_picture=False):
+        self.image_gate = require_picture
+        self.require_picture = require_picture
         self.session = session
         self.host = session.identity.source == 'host'
         self.scope = 'host_app' if self.host else 'paired_app'
@@ -40,7 +42,8 @@ class Bridge:
                                    'description': 'Include the matching PNG instead of just metadata.'}
             if name == 'input':
                 fields['scope'] = {'type': 'string', 'const': self.scope}
-                tool['description'] += '. Capture first; one tap per fresh picture.'
+                tool['description'] += ('. Request capture with image=true before each tap.' if self.image_gate
+                                        else '. Capture first; one tap per fresh picture.')
         return tools
 
     def dispatch(self, request, stop):
@@ -54,6 +57,11 @@ class Bridge:
         if not self.lock.acquire(False):
             return server.core.error('invalid'), []
         try:
+            # An internal first-frame check is not the caller's observation.
+            if self.require_picture and op == 'input':
+                return server.core.error('stale_frame'), []
+            if self.image_gate and op in ('capture', 'input'):
+                self.require_picture = True
             result = server.core.dispatch(message, stop)
             if not result.get('ok'):
                 return result, []
@@ -73,6 +81,7 @@ class Bridge:
             data = base64.b64encode(png(shot.frame)).decode('ascii')
             if stop.is_set() or not self.session.paired:
                 return server.core.error('cancelled'), []
+            self.require_picture = False
             return result, [{'type': 'image', 'mimeType': 'image/png', 'data': data}]
         finally:
             self.lock.release()
@@ -91,10 +100,10 @@ def _exclusive_server():
         _single.release()
 
 
-def _serve(session):
+def _serve(session, *, require_picture=False):
     server.core.bind(session)
     try:
-        server.serve(Bridge(session))
+        server.serve(Bridge(session, require_picture=require_picture))
     finally:
         server.core.disconnect()
 
@@ -105,6 +114,51 @@ def serve_paired(launcher, folder, approved_sha, cancel):
         raise PermissionError('Use a locally configured development launcher')
     with _exclusive_server(), open_app(launcher, folder, approved_sha, cancel) as session:
         _serve(session)
+
+
+@contextmanager
+def connect_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel):
+    """Auto-bind one locally enrolled facility, then prove the running app with pixels.
+
+    Trusted host API, not an MCP tool. Entries are (pinned_device_id, driver,
+    use_private_pipes). Never take the pin or the registry from a network reply.
+    Selection performs no I/O. Authentication stays inside the device lease.
+    """
+    from time import monotonic
+    from security.paired import APP, Pair, Required, Unavailable
+
+    if cancel.is_set():
+        raise InterruptedError('Connection cancelled')
+    if type(device_id) is not str or not device_id or type(facilities) not in (list, tuple):
+        raise ValueError('Expected a local device identifier and facility list')
+    if len(facilities) > 64:
+        raise ValueError('Select a smaller local registry')
+    selected = []
+    for entry in facilities:
+        if (type(entry) is not tuple or len(entry) != 3 or type(entry[0]) is not str
+                or type(entry[2]) is not bool):
+            raise ValueError('Invalid local facility entry')
+        if entry[0] == device_id:
+            selected.append(entry)
+    if len(selected) != 1:
+        raise Unavailable('Ambiguous console' if selected else 'No enrolled console driver')
+    pin, driver, pipes = selected[0]
+    make = Launcher.for_pipes if pipes else Launcher
+    launcher = make(driver, Pair(pin, APP, Required), builds, lock, report)
+    with open_app(launcher, folder, approved_sha, cancel) as session:
+        result = session.execute({'operation': 'capture'}, monotonic() + 5, cancel)
+        first = session.latest
+        if (not result.get('ok') or first is None or first.frame.blank()
+                or first.compact() != result.get('frame') or cancel.is_set()):
+            raise Unavailable('No fresh Star Trail picture')
+        yield session
+
+
+def serve_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel):
+    """Open the selected development app before binding the stdio server."""
+    with _exclusive_server(), connect_device(
+            device_id, facilities, builds, lock, report, folder, approved_sha, cancel) as session:
+        _serve(session, require_picture=True)
 
 
 def serve_host():
