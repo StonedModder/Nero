@@ -35,6 +35,10 @@ PC picture test → shared operations → private pipes → Star Trail → image
 
 [Architecture](docs/ARCHITECTURE.md) · [Clients](docs/CLIENTS.md) · [Safety](docs/SECURITY.md) · [Tests](docs/TESTING.md) · [References](docs/RESEARCH.md)
 
+## Check one PS5
+
+Open Command Prompt in this folder. Run `py -3 -IB cli/nero.py device status -`, type the console’s local IPv4 address and press Enter. The same command works with `NeroTools/cli/nero.py` after installation. `ready` and `standby` report the console’s response, not a paired session or a running app. [Read the results](docs/Nero/Check%20a%20connection.md). For a separate native cross-build in Ubuntu, see [Reference](docs/Nero/Reference.md).
+
 ## Limits
 
 This is not a release candidate. The Windows menu template and graphical test are separate. The console build was cross-compiled, not installed or tested on a PS5. No console launcher, pairing credentials, SDK, private logs or raw captures are distributed. No other title or client is certified. Nero is independent and is not endorsed by Sony. Private use only; no redistribution license granted.

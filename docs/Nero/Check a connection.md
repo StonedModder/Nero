@@ -18,6 +18,21 @@ py -3 -I -B mcp\server.py --doctor
 
 **No Nero tools listed?** Use step 2 to check the folder and Python version. See [[Reference]] for editor setup. If the editor only has the standalone server, use the PC example below for buttons and pictures. You do not need Remote Play or a capture card.
 
+## Check whether your PS5 answers
+
+This is optional. It checks one console on your home network. It cannot pair, wake the console, start an app or take a picture.
+
+1. On the PS5, open **Settings → Network → Connection Status → View Connection Status**. Find the **IPv4 Address**. Keep it private.
+2. Open Command Prompt in the original Nero folder. Run this command. When the cursor waits, type the address and press **Enter**. The address is not part of the command history.
+
+```bat
+py -3 -IB cli\nero.py device status -
+```
+
+3. Look for `{"ok":true,"status":"ready"}`. That means the console answered. `standby` means it reported rest mode. Neither result proves that an app is connected.
+
+**No answer?** For `timeout` or `network_error`, check that your computer and console are on the same network and try once more. A timeout does not prove that the PS5 is off. For `invalid_address`, check the digits. Enter just the address, not a web link. For `invalid_reply`, verify the console address before trying again. The tool does not look for other devices.
+
 ## See pictures from the running PC app
 
 Use Ubuntu with Python 3.12 or newer and the tools listed under **See the graphical example** in [[Make your first app]]. This check starts a separate copy of Star Trail on your computer. It does not use Remote Play or pair a PS5.
