@@ -36,17 +36,21 @@ def unpack(data):
 
 
 def verify_labels(name, rgb):
-    # Exact rendered crops from the independently checked PC walkthrough.
-    # No animated pixels or status counters in these two rectangles.
+    # Compare complete glyph silhouettes. The landscape behind them moves.
     def region(x, y, width, height):
-        block = b''.join(rgb[3*(r*480+x):3*(r*480+x+width)] for r in range(y, y+height))
-        return sha256(block).hexdigest()
-    edit = 'a124a1bb9d4ac9b983a05757bf37ccec2f71fa1cf0a1a59ef06f136ae965888f'
-    toggle = '49f7a4905038a7fc14ceca15ea1414952dd356de805d7ba7d8922da8812435d1'
-    charcoal = 'e63f31c22ca2381a3ed30763ff9da381c9b61ef2e3866f787449aa4edfa3252a'
-    lagoon = 'e940deb0cb4116fe94f34c0cce880231c4381a3bf5244ebd5cd7807ead4272fa'
-    assert region(220,162,136,10) == (edit if name == 'menu' else toggle), 'Wrong edit prompt'
-    assert region(220,111,128,20) == (lagoon if name == 'lagoon' else charcoal), 'Wrong background name'
+        ink = bytes.fromhex('f6f5f3')
+        mask = bytearray()
+        for row in range(y, y + height):
+            start = (row * 480 + x) * 3
+            for off in range(start, start + width * 3, 3):
+                mask.append(rgb[off:off+3] == ink)
+        return sha256(mask).hexdigest()
+    edit = 'bf35052bef5dfc9abf427aebc49a59e62aef54ec0feb2bfaa75ff399519ff90c'
+    toggle = '8523710ce9f8444b509309291c620e9b32d68f57d63531bcabf70bc3a138c3dc'
+    charcoal = '761df9e7e2d4bdfdf649dddc1e17b3c29336be47ae65f0295f4b9c6060f73e15'
+    lagoon = 'f9b7d5f59ae1f561fea532d98f3691c41c3a7a017434ed6e7beeb20e723d4e54'
+    assert region(22, 199, 144, 14) == (edit if name == 'menu' else toggle), 'Wrong edit prompt'
+    assert region(242, 191, 94, 14) == (lagoon if name == 'lagoon' else charcoal), 'Wrong background name'
 
 
 def rpc(p, key, method, **params):

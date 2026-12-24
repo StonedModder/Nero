@@ -48,6 +48,26 @@ Look for `"target": "x86_64-sie-ps5"` and the `file` path in the JSON result. Ea
 
 If `demo/build_prospero.py` or a source file is missing, reopen the complete source folder. For `Missing development component`, check the SDK root and the named file. If Nero rejects `--out`, create a separate writable folder and try again.
 
+## Try a different menu design
+
+Open Ubuntu in the extracted **Nero-Preview** folder. You need the C compiler from [[Make your first app]]. These examples draw pictures on the PC. They do not install anything on a console.
+
+1. Build the example once. Run these commands in Ubuntu. Choose new output names if you already have files with these names.
+
+```sh
+cc -std=c11 native/nero.c templates/observatory.c -o ../observatory
+../observatory sky down cross > ../orion.ppm
+../observatory tide up > ../water.ppm
+../observatory summit > ../peak.ppm
+```
+
+2. Open the pictures in the parent folder with an image viewer that supports PPM. In **Sky Atlas**, **Orion** should be selected and its note should read **Three bright stars in a row**. **Tide Log** should highlight **Slack water**. **Summit** starts on **Saddle**.
+3. Try adding `circle` after `cross` and before `>` in the first picture command. Use a fresh filename. The note changes back to a hint. Each command starts at the first item. `up` and `down` wrap around the list.
+
+If you get an empty picture, check the spelling of the theme and the buttons. Only use the lowercase words shown above. If the build fails, check that the folder contains `templates/observatory.c` and `native/nero.h`.
+
+**To make it yours:** edit a copy of the example. Use up to 11 characters per title or item and 30 per hint. Stick to English letters, numbers, spaces, periods, dashes and slashes. Keep each label nonempty. Rebuild after editing. The menu needs three items. A white bar and arrow show the selection without relying on color. Leave `still` at 1 for a fixed scene. In Star Trail, `reduce_motion` stops decorative movement. `NeroEvents` can notify an app of selections, errors and pickups. Setting `muted` to 1 turns off those notifications without disabling buttons. No sound recordings are included.
+
 ## Update or remove Nero
 
 Use [[Set up Nero]] to remove the tools only when finished. Keep your own projects and any backups. Extract a newer preview into a **new** folder, then repeat setup there. Do not overwrite an old project.

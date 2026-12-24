@@ -54,6 +54,8 @@ native/nero.c
 native/nero.h
 security/paired.py
 templates/catalog.json
+templates/observatory.c
+tests/native/test_ui.py
 tests/bridge/check_channel.py
 tests/bridge/check_stdio.py
 tests/bridge/test_guard.c
