@@ -41,6 +41,7 @@ docs/RESEARCH.md
 docs/SECURITY.md
 docs/TESTING.md
 host/projects.py
+host/walkthrough.py
 integration/channel.py
 integration/picture.py
 integration/pilot.py
@@ -63,6 +64,7 @@ tests/clients/test_clients.py
 tests/host/test_projects.py
 tests/host/test_native_cli.py
 tests/host/test_device_cli.py
+tests/host/test_walkthrough.py
 tests/integration/check_loop.py
 tests/integration/test_session.py
 tests/integration/view.c

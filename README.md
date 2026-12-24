@@ -4,6 +4,16 @@ Build a small C project on Windows. Follow **Star Trail** on your PC as Nero rea
 
 **[Open the offline guide](docs/Nero/Start%20Here.md)** · [Check the first app](docs/Nero/Make%20your%20first%20app.md) · [Fix a counter](docs/Nero/Find%20and%20fix%20a%20problem.md)
 
+## See the debugging loop
+
+From the extracted source folder in Ubuntu or WSL, with Python 3.12+, a C compiler, `pkg-config` and SDL2 development files:
+
+```sh
+python3 -IB cli/nero.py run --host-demo --evidence ../counter-check
+```
+
+Open `../counter-check/report.json`. Compare `before/screenshots/menu-006-cross.png` with the same picture under `after`. The disposable example first draws 2 for a count of 1, then restores the display code, recompiles and verifies 1. The second run also checks both Star Trail maps. This is an offscreen PC test, not an automatic repair of arbitrary code or a PS5 session. Use a new output name for each run.
+
 ## Try it
 
 In PowerShell, from the extracted source folder with Python 3.12+ and Zig:

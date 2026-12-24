@@ -65,6 +65,11 @@ def main(argv=None):
     native.add_argument("--sdk-dir", type=Path, required=True, help="trusted local SDK root")
     native.add_argument("--out", type=Path, required=True,
                         help="existing private folder outside the source and SDK")
+    run = subs.add_parser("run", help="run the PC visual walkthrough (source preview, Ubuntu)")
+    run.add_argument("--host-demo", action="store_true", required=True,
+                     help="explicitly use the disposable PC example, never the console")
+    run.add_argument("--evidence", type=Path, required=True,
+                     help="new folder outside Nero for screenshots and the report")
     device = subs.add_parser("device", help="check one PS5 without pairing or waking it")
     commands = device.add_subparsers(dest="action", required=True)
     status = commands.add_parser(
@@ -81,6 +86,11 @@ def main(argv=None):
         if sys.version_info < (3, 12):
             raise projects.Error("Python 3.12 or newer required")
         match args.command:
+            case "run":
+                demo = ROOT / "host/walkthrough.py"
+                if not demo.is_file():
+                    raise projects.Error("Run the PC walkthrough from the full source preview in Ubuntu.")
+                result = bundled(demo).run(args.evidence)
             case "device":
                 address = args.address
                 if address == "-":
