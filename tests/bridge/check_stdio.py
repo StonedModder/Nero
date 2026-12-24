@@ -205,7 +205,14 @@ def check_title_pipes(Security):
             assert caught is {'unpaired': PermissionError, 'artifact': PermissionError, 'host': Unavailable,
                               'build': Unavailable, 'session': Unavailable, 'focus': PermissionError,
                               'closed': Unavailable}.get(fault), (fault, caught)
-            assert not case.lock.exists() and provider.calls[-1] == 'close'
+            # On rollback the error can reach the caller while the cleanup
+            # thread still owns the lock. Never remove it from the test.
+            if caught is not None:
+                until = time.monotonic() + 2
+                while case.lock.exists() and time.monotonic() < until:
+                    time.sleep(.01)
+            assert not case.lock.exists() and provider.calls[-1:] == ['close'], (
+                fault, provider.calls, [code for _, code in case.report.events])
             assert ('rollback' in provider.calls) == (fault not in ('none', 'unpaired'))
             assert provider.calls.count('release') == int(fault != 'unpaired')
             assert bool(threads) == (fault != 'unpaired')
