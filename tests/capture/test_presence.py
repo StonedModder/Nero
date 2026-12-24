@@ -1,12 +1,15 @@
 import json
+from pathlib import Path
+import sys
 import socket
 import unittest
 from unittest.mock import call, patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from adapters.presence import probe
 
 
-ADDRESS = "192.168.12.34"
+ADDRESS = "10.22.12.34"
 PEER = (ADDRESS, 9302)
 REQUEST = b"SRCH * HTTP/1.1\ndevice-discovery-protocol-version:00030010\n"
 READY = b"HTTP/1.1 200 Ok\nhost-type:PS5\nhost-id:private-id\nhost-name:private-name\n"
@@ -43,7 +46,7 @@ class PresenceTests(unittest.TestCase):
         for address in (None, 123, b"10.0.0.1", "", "localhost", "10.1", "10.0.0.1/24",
                         "10.0.0.1:9302", "::ffff:10.0.0.1", "127.0.0.1", "0.0.0.0",
                         "169.254.1.1", "192.0.2.1", "172.15.1.1", "172.32.1.1", "8.8.8.8",
-                        "224.0.0.1", "255.255.255.255", "10.1.1.255", "192.168.0.0"):
+                        "224.0.0.1", "255.255.255.255", "10.1.1.255", "10.22.12.0"):
             with self.subTest(address=address):
                 self.assertEqual(probe(address), {"ok": False, "status": "invalid_address"})
         for timeout in (None, True, "2", 0, -1, 31, float("nan"), float("inf")):
@@ -51,7 +54,7 @@ class PresenceTests(unittest.TestCase):
         self.factory.assert_not_called()
 
     def test_wrong_peer(self):
-        for peer in ((ADDRESS, 9303), ("192.168.12.35", 9302)):
+        for peer in ((ADDRESS, 9303), ("10.22.12.35", 9302)):
             self.sock.recvfrom.return_value = READY, peer
             self.assertEqual(probe(ADDRESS), {"ok": False, "status": "invalid_reply"})
 

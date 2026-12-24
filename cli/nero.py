@@ -2,6 +2,7 @@
 
 import argparse
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -40,7 +41,7 @@ def build_native(sdk, out):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="nero", description="Offline builds only; console deployment unsupported"
+        prog="nero", description="Local builds and optional PS5 status; console deployment unsupported"
     )
     subs = parser.add_subparsers(dest="command", required=True)
     for name, help_text in {
@@ -64,6 +65,13 @@ def main(argv=None):
     native.add_argument("--sdk-dir", type=Path, required=True, help="trusted local SDK root")
     native.add_argument("--out", type=Path, required=True,
                         help="existing private folder outside the source and SDK")
+    device = subs.add_parser("device", help="check one PS5 without pairing or waking it")
+    commands = device.add_subparsers(dest="action", required=True)
+    status = commands.add_parser(
+        "status", help="ask one console whether it is ready or in standby",
+        description="One local status check. Does not verify app access or pairing.",
+    )
+    status.add_argument("address", metavar="ADDRESS", help="local IPv4 address, or - to read one line from standard input")
     for name in ("install", "uninstall"):
         subs.add_parser(name, help=name + " local host tools").add_argument(
             "folder", metavar="DIR"
@@ -73,6 +81,16 @@ def main(argv=None):
         if sys.version_info < (3, 12):
             raise projects.Error("Python 3.12 or newer required")
         match args.command:
+            case "device":
+                address = args.address
+                if address == "-":
+                    address = sys.stdin.readline(32).rstrip("\r\n")
+                adapter = ROOT / "adapters/presence.py"
+                if not adapter.is_file():
+                    raise projects.Error("Missing status check; restore the full Nero folder.")
+                reply = bundled(adapter).probe(address)
+                print(json.dumps(reply, separators=(",", ":")))
+                return 0 if reply["ok"] else 1
             case "help":
                 parser.print_help()
                 return 0

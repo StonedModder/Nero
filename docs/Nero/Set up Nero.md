@@ -48,6 +48,8 @@ cd ..
 
 Both lines should say **Built PC artifact**. Compare the long codes at the end. They identify the contents of the files. They should match for this unchanged example on the same computer. If they differ, keep both lines and the version shown by **doctor**. A **Verified cache hit** means Nero reused the last file, so it does not count as a fresh build.
 
+To check whether one PS5 answers on your home network, see [[Check a connection]]. This is optional. It does not pair the app.
+
 Next: [[Make your first app]]. **Keep NeroTools** until you finish the exercises.
 
 ## Remove the tools when finished

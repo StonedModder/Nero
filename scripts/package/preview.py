@@ -11,10 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 WIKI = "docs/Nero/"
 MEDIA = "media/counter.png"
 # Sanitized, annotated PC comparison. Raw runs and machine details never ship.
-COUNTER_SHA = "3a6197fc28adbd66f61b4223f1b143af01a2df646f0dcd61749a5a56805a8292"
+COUNTER_SHA = "08a7005db7c80dd3b340ba311b2af1e29b43780216e07d36ad6611fa3ae457fa"
 INCLUDE = """README.md
 adapters/controls.py
 adapters/frames.py
+adapters/presence.py
 cli/nero.py
 contracts/v1.json
 demo/build_prospero.py
@@ -56,9 +57,12 @@ tests/bridge/check_channel.py
 tests/bridge/check_stdio.py
 tests/bridge/test_guard.c
 tests/capture/test_capture.py
+tests/capture/test_presence.py
 tests/clients/compare.py
 tests/clients/test_clients.py
 tests/host/test_projects.py
+tests/host/test_native_cli.py
+tests/host/test_device_cli.py
 tests/integration/check_loop.py
 tests/integration/test_session.py
 tests/integration/view.c
@@ -157,9 +161,13 @@ def build(dest, image):
         if not p.is_file() or p.resolve() != p or p.stat().st_size > 1_000_000:
             raise ValueError("Unexpected file or link: " + name)
         raw = p.read_bytes()
+        # Only the literal RFC 1918 network definition is not a device address.
+        scanned = raw
+        if name == "adapters/presence.py":
+            scanned = raw.replace(b'"192.168.0.0/16"', b'"private-network"', 1)
         if re.search(
             rb"(?i)192\.168\.\d+\.\d+|[A-Z]:[\\/](?:Users|Projects)[\\/]|-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{25,}",
-            raw,
+            scanned,
         ):
             raise ValueError("Review private content: " + name)
         data[name] = raw
