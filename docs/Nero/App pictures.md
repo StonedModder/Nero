@@ -13,7 +13,7 @@ This runs **Star Trail** on your computer, not a PS5. It uses the app's own star
 python3 -I -B tests/bridge/check_channel.py --evidence ../button-check
 ```
 
-3. Open **button-check → pictures**. Compare `menu-001-launch.png` with `menu-002-cross.png`. The first shows the menu. Pressing **Cross** opened **Settings**.
+3. Open **button-check → pictures**. Compare `menu-001-launch.png` with `menu-002-cross.png`. The first shows a white bar and an arrow next to **Settings**. **Cross** opens it. Look for **Editing / Background** and two arrows around **Charcoal**.
 4. Compare `menu-003-right.png` with `passage-001-launch.png`. **Right** changed the background to **Lagoon**. The new launch should still have the blue-green background. In `menu-006-cross.png`, the counter should show **1**.
 5. Go up one level from **pictures** to the output folder, normally **button-check**. Open `summary.json` in a text editor. The **victory** entry for each map gives its final picture. The check pauses, resumes and collects three stars on each map. In the same folder, `timeline.json` pairs every button with the next picture.
 
@@ -23,7 +23,7 @@ python3 -I -B tests/bridge/check_channel.py --evidence ../button-check
 
 Live pictures come straight from the app. They don’t need Remote Play or a folder on the device. The app still needs its settings folder to save a new background. If it can’t save your choice, the old color stays on screen.
 
-The check above tests this on purpose. In **button-check → logs → no-folder.log**, you should see `settings_unavailable` and `settings_write_error`. Open **button-check → no-folder**. Compare `menu.png` with `cross.png` to see Settings open. In `right.png`, the old color should remain. This check uses a temporary folder and won’t change your own settings. If you see these messages in **menu.log** instead, check that your user account can write to its data folder, then run the check again with a new output folder.
+The check above tests this on purpose. In **button-check → logs → no-folder.log**, you should see `settings_unavailable` and `settings_write_error`. Open **button-check → no-folder**. Compare `menu.png` with `cross.png` to see Settings open. In `right.png`, look for **Not saved / Old color restored**. **Cross** tries to save again. **Circle** returns to the menu. This check uses a temporary folder and won’t change your own settings. If you see these messages in **menu.log** instead, check that your user account can write to its data folder, then run the check again with a new output folder.
 
 ## Check the full-size picture on your PC
 
