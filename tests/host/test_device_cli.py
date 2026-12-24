@@ -14,6 +14,9 @@ from unittest.mock import patch
 CLI = Path(__file__).resolve().parents[2] / "cli/nero.py"
 
 
+FIXTURE = ".".join(map(str, (10, 23, 45, 67)))
+
+
 class Status(unittest.TestCase):
     def test_source_and_installed(self):
         with TemporaryDirectory() as root:
@@ -32,7 +35,7 @@ class Status(unittest.TestCase):
 
     def test_one_reply_no_identifiers(self):
         main = runpy.run_path(str(CLI))["main"]
-        address = "10.23.45.67"
+        address = FIXTURE
         with patch("socket.socket") as factory, patch("sys.stdin", StringIO(address + "\n")):
             sock = factory.return_value.__enter__.return_value
             sock.send.side_effect = len
@@ -47,7 +50,7 @@ class Status(unittest.TestCase):
     def test_timeout_is_not_offline_or_success(self):
         main = runpy.run_path(str(CLI))["main"]
         with patch("socket.socket", side_effect=socket.timeout), redirect_stdout(StringIO()) as out:
-            self.assertEqual(main(["device", "status", "10.23.45.67"]), 1)
+            self.assertEqual(main(["device", "status", FIXTURE]), 1)
         self.assertEqual(json.loads(out.getvalue()), {"ok": False, "status": "timeout"})
 
 

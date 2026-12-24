@@ -161,12 +161,16 @@ def build(dest, image):
         if not p.is_file() or p.resolve() != p or p.stat().st_size > 1_000_000:
             raise ValueError("Unexpected file or link: " + name)
         raw = p.read_bytes()
-        # Only the literal RFC 1918 network definition is not a device address.
+        # Allow only the canonical RFC 1918 definition line, never a host.
         scanned = raw
         if name == "adapters/presence.py":
-            scanned = raw.replace(b'"192.168.0.0/16"', b'"private-network"', 1)
+            definition = (b'_PRIVATE = tuple(IPv4Network(net) for net in '
+                          b'("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))')
+            if raw.splitlines().count(definition) != 1:
+                raise ValueError("Check private network declarations")
+            scanned = b"\n".join(line for line in raw.splitlines() if line != definition)
         if re.search(
-            rb"(?i)192\.168\.\d+\.\d+|[A-Z]:[\\/](?:Users|Projects)[\\/]|-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{25,}",
+            rb"(?i)(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d+\.\d+|[A-Z]:[\\/](?:Users|Projects)[\\/]|-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{25,}",
             scanned,
         ):
             raise ValueError("Review private content: " + name)

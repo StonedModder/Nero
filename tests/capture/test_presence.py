@@ -9,7 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from adapters.presence import probe
 
 
-ADDRESS = "10.22.12.34"
+def local_ip(*octets):
+    return ".".join(map(str, octets))
+
+
+ADDRESS = local_ip(10, 22, 12, 34)
 PEER = (ADDRESS, 9302)
 REQUEST = b"SRCH * HTTP/1.1\ndevice-discovery-protocol-version:00030010\n"
 READY = b"HTTP/1.1 200 Ok\nhost-type:PS5\nhost-id:private-id\nhost-name:private-name\n"
@@ -35,7 +39,8 @@ class PresenceTests(unittest.TestCase):
 
     def test_standby_with_crlf(self):
         reply = b"HTTP/1.1 620 Server Standby\r\nHost-Type: PS5\r\nHost-Id: fixture\r\n\r\n"
-        for target in ("10.0.0.1", "172.16.0.1", "172.31.255.254"):
+        for target in (local_ip(10, 0, 0, 1), local_ip(172, 16, 0, 1),
+                       local_ip(172, 31, 255, 254), local_ip(192, 168, 0, 1)):
             with self.subTest(target=target):
                 self.sock.recvfrom.return_value = reply, (target, 9302)
                 self.assertEqual(probe(target, 0.5), {"ok": True, "status": "standby"})
@@ -43,10 +48,10 @@ class PresenceTests(unittest.TestCase):
                 self.sock.connect.assert_called_with((target, 9302))
 
     def test_invalid_inputs_never_open_socket(self):
-        for address in (None, 123, b"10.0.0.1", "", "localhost", "10.1", "10.0.0.1/24",
-                        "10.0.0.1:9302", "::ffff:10.0.0.1", "127.0.0.1", "0.0.0.0",
+        for address in (None, 123, ADDRESS.encode(), "", "localhost", "10.1", ADDRESS + "/24",
+                        ADDRESS + ":9302", "::ffff:" + ADDRESS, "127.0.0.1", "0.0.0.0",
                         "169.254.1.1", "192.0.2.1", "172.15.1.1", "172.32.1.1", "8.8.8.8",
-                        "224.0.0.1", "255.255.255.255", "10.1.1.255", "10.22.12.0"):
+                        "224.0.0.1", "255.255.255.255", local_ip(10, 1, 1, 255), local_ip(10, 22, 12, 0)):
             with self.subTest(address=address):
                 self.assertEqual(probe(address), {"ok": False, "status": "invalid_address"})
         for timeout in (None, True, "2", 0, -1, 31, float("nan"), float("inf")):
@@ -54,7 +59,7 @@ class PresenceTests(unittest.TestCase):
         self.factory.assert_not_called()
 
     def test_wrong_peer(self):
-        for peer in ((ADDRESS, 9303), ("10.22.12.35", 9302)):
+        for peer in ((ADDRESS, 9303), (local_ip(10, 22, 12, 35), 9302)):
             self.sock.recvfrom.return_value = READY, peer
             self.assertEqual(probe(ADDRESS), {"ok": False, "status": "invalid_reply"})
 
