@@ -136,6 +136,8 @@ def serve(bridge=None):
     finally:
         with lock:
             jobs = list(pending.values())
+        for stop, _ in jobs:
+            stop.set()
         core.disconnect()
         for _, worker in jobs:
             worker.join()
@@ -145,8 +147,22 @@ def main(argv):
     if not argv:
         serve()
         return
+    if len(argv) == 2 and argv[0] == '--host-project-sha256':
+        # Startup policy is outside tools/call. Never resolve imports from the project.
+        import importlib.util
+        script = Path(__file__).resolve().parents[1] / 'cli/nero.py'
+        spec = importlib.util.spec_from_file_location('nero_cli', script)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        try:
+            with cli.host_session(argv[1]) as app:
+                serve(app)
+        except Exception:
+            raise SystemExit('Check project, approved PC build and cleanup') from None
+        return
     if argv in (['-h'], ['--help']):
-        print('Usage: server.py [--doctor | --request JSON]')
+        print('Usage: server.py [--doctor | --request JSON | --host-project-sha256 HASH]')
+        print('--host-project-sha256: allow this trusted PC build only, in the current project.')
         print('No arguments: read MCP messages from standard input.')
         print('--doctor: check this computer without touching a console.')
         print('--request JSON: send one version 1 message, for example:')

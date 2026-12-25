@@ -88,3 +88,9 @@ Use Python 3.12 with typed dataclasses, argparse, asyncio, JSON, SQLite and unit
 [47] https://github.com/realLesiedd/FileDen/blob/8e889508dfe2a73e7469cd01c3504d60e560f564/README.md
 [48] https://github.com/realLesiedd/FileDen/blob/8e889508dfe2a73e7469cd01c3504d60e560f564/main.c
 [49] https://github.com/ps5-payload-dev/SDL/blob/ee4c47dc0d617b3bc8f35108f9956baf228a1322/include/SDL_gamecontroller.h
+
+## Registration versus execution
+
+[ShadowMount Plus, 34206a50bd85](https://github.com/drakmor/ShadowMountPlus/blob/34206a50bd8513c71a6a95fed8e721b6de957696/README.md) ([GPL-3.0](https://github.com/drakmor/ShadowMountPlus/blob/34206a50bd8513c71a6a95fed8e721b6de957696/LICENSE)). Documentation only: it describes library discovery, registration and installation. Its own guide warns that the web interface lacks authentication. The library state alone cannot establish a running, associated build. No software from this project was installed or executed for this comparison. Do not treat the library as an authenticated control channel.
+
+As with PS5_DevLoop [14], separate the action from the evidence of its effect. Nero checks the staged build, then the running instance, then requires separate visual proof for an app claim. Neither a queued request nor a visible library tile passes the launch check. Setup effort, first-frame latency, build recovery, repeatability and context cost for this reference are unmeasured. No parity or performance claim.

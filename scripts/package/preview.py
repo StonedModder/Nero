@@ -16,6 +16,7 @@ INCLUDE = """README.md
 adapters/controls.py
 adapters/display.py
 adapters/frames.py
+adapters/local_app.py
 adapters/presence.py
 cli/nero.py
 contracts/v1.json
@@ -45,6 +46,7 @@ host/devices.py
 host/projects.py
 host/walkthrough.py
 integration/channel.py
+integration/lifecycle.py
 integration/picture.py
 integration/pilot.py
 integration/session.py
@@ -71,6 +73,7 @@ tests/host/test_native_cli.py
 tests/host/test_device_cli.py
 tests/host/test_walkthrough.py
 tests/integration/check_loop.py
+tests/integration/test_lifecycle.py
 tests/integration/test_session.py
 tests/integration/view.c
 tests/mcp/test_protocol.py

@@ -22,6 +22,11 @@ def bundled(path):
 projects = bundled(ROOT / "host/projects.py")
 
 
+def host_session(sha):
+    adapter = bundled(ROOT / "adapters/local_app.py")
+    return adapter.host_session(projects, bundled(ROOT / "integration/lifecycle.py"), sha)
+
+
 def build_native(sdk, out):
     script = ROOT / "demo/build_prospero.py"
     if not script.is_file():
@@ -59,6 +64,13 @@ def main(argv=None):
     subs.add_parser("build", help="build a PC artifact").add_argument(
         "--clean", action="store_true"
     )
+    app = subs.add_parser("app", help="manage one approved PC project for this command",
+                          description="Run trusted PC code only. Staging is temporary. Stops on exit.",
+                          allow_abbrev=False)
+    app.add_argument("--host", action="store_true", required=True, help="use this computer only")
+    app.add_argument("--sha256", required=True, help="full build hash of your trusted PC program")
+    app.add_argument("steps", nargs="+", metavar="ACTION",
+                     help="1-16 steps: status, install, launch, restart, stop")
     native = subs.add_parser(
         "build-native", help="cross-build the bundled PS5 demo (source checkout only)"
     )
@@ -97,6 +109,15 @@ def main(argv=None):
         if sys.version_info < (3, 12):
             raise projects.Error("Python 3.12 or newer required")
         match args.command:
+            case "app":
+                try:
+                    with host_session(args.sha256) as session:
+                        reply = session.sequence(args.steps)
+                    reply["closed"] = True
+                except (projects.Error, OSError, ValueError, subprocess.SubprocessError):
+                    reply = {"ok": False, "error": "check_project_build_or_cleanup"}
+                print(json.dumps(reply, separators=(",", ":")))
+                return 0 if reply["ok"] else 1
             case "read-display":
                 reader = ROOT / "adapters/display.py"
                 if not reader.is_file():
