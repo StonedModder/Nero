@@ -2,10 +2,22 @@
 
 from collections.abc import Callable
 from threading import RLock
+from unicodedata import category
 
 SAMPLE_RATE = 16_000
 MAX_SECONDS = 10
 MAX_BYTES = SAMPLE_RATE * 2 * MAX_SECONDS
+
+# These blank characters are classified as letters or symbols.
+_BLANK_GLYPHS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+
+
+def _visible_label(label: str) -> bool:
+    """Require a visible base character, not just spacing or formatting."""
+    return any(
+        category(char)[0] in "LNPS" and char not in _BLANK_GLYPHS
+        for char in label
+    )
 
 
 class Steering:
@@ -22,7 +34,7 @@ class Steering:
         if provider is not None:
             if not callable(provider):
                 raise TypeError("provider must be callable")
-            if not isinstance(label, str) or not label.strip():
+            if not isinstance(label, str) or not _visible_label(label):
                 raise ValueError("A visible transcription provider label is required")
         elif label is not None:
             raise ValueError("A provider label requires a provider")

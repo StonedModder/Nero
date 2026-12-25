@@ -7,7 +7,7 @@ tags: [nero]
 
 Use a note to point out something you want changed in your app or game. For example, type `Move the score away from the edge`.
 
-Type `stop` or `pause` on its own to request an interruption. Capitalization and surrounding spaces do not matter. A sentence such as `pause after this screen` is an ordinary note.
+Type or say `stop` or `pause` on its own to request an interruption. Capitalization and surrounding spaces do not matter. A sentence such as `pause after this screen` is an ordinary note.
 
 **Notes never grant permission.** Saying or typing `yes`, `resume`, or an approval does not authorize an action.
 
@@ -37,7 +37,7 @@ Typing works while voice input is muted. The example prints the interruption req
 
 ## Try push-to-talk
 
-Voice input starts muted. The host must supply a named transcription provider and audio samples. The companion library does not open a microphone.
+Voice input starts muted. The host must supply a transcription provider with a visible name and supply the audio samples. The companion library does not open a microphone.
 
 This example uses a simulated provider and a short block of silence. It needs no microphone or transcription service.
 
@@ -59,7 +59,14 @@ steering.end()
 steering.mute()
 ```
 
-You should see `Simulated example`, followed by `Note: Check the title screen`. The example provider returns fixed text; it does not recognize speech.
+You should see:
+
+```text
+Simulated example
+Note: Check the title screen
+```
+
+The example provider returns fixed text; it does not recognize speech.
 
 For real speech, check the provider name before unmuting. The host should show that name, call `begin()` when you press the talk control, supply mono 16-bit PCM at 16 kHz while you hold it, and call `end()` when you release it. Keep each note to ten seconds or less.
 
@@ -67,6 +74,7 @@ The companion does not save audio. It passes the captured samples to the configu
 
 ## If something goes wrong
 
+- **The provider name is rejected:** Enter a readable name that identifies the transcription provider. Spaces, zero-width characters, and other invisible characters alone are not a valid name.
 - **No provider or voice input is muted:** Type a note instead, or configure a named provider and unmute before starting.
 - **You want to cancel:** Call `mute()`. This discards the current capture and ignores a late transcript. It cannot recall audio already sent to the provider.
 - **The note was too long or the audio format was invalid:** Start a fresh capture. The previous capture was discarded.

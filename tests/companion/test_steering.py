@@ -63,7 +63,7 @@ class SteeringTests(unittest.TestCase):
         )
 
     def test_provider_requires_visible_label(self):
-        for label in (None, "", " \t\n"):
+        for label in (None, "", " \t\n", 42):
             with self.subTest(label=label):
                 with self.assertRaises(ValueError):
                     Steering(self.deliver, self.transcribe, label)
@@ -75,6 +75,52 @@ class SteeringTests(unittest.TestCase):
             Steering(None)
         steering = Steering(self.deliver, self.transcribe, "  Local example  ")
         self.assertEqual(steering.status()["provider"], "Local example")
+
+    def test_zero_width_space_cannot_name_provider(self):
+        with self.assertRaises(ValueError):
+            Steering(self.deliver, self.transcribe, "\u200b")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.notes, [])
+
+    def test_invisible_only_provider_labels_are_rejected(self):
+        for label in (
+            " \t\u200b\n",
+            "\u200c\u200d",
+            "\ufeff",
+            "\u2060",
+            "\u200e\u200f",
+            "\u202a\u202c",
+            "\u2066\u2069",
+            "\u00ad",
+            "\x00\x01",
+            "\u00a0\u3000",
+            "\u034f",
+            "\u0301\ufe0f",
+            "\u115f\u1160",
+            "\u3164\uffa0",
+            "\u2800",
+            " \u200b\ufeff\u2800\u034f ",
+        ):
+            with self.subTest(label=ascii(label)):
+                with self.assertRaisesRegex(ValueError, "visible"):
+                    Steering(self.deliver, self.transcribe, label)
+        self.assertEqual(self.calls, [])
+
+    def test_visible_unicode_provider_names_are_preserved(self):
+        for label in (
+            "Transcripción local",
+            "音声認識",
+            "صوت",
+            "Cafe\u0301",
+            "🎙️ Local",
+        ):
+            with self.subTest(label=label):
+                steering = Steering(self.deliver, self.transcribe, f"  {label}  ")
+                self.assertEqual(steering.status()["provider"], label)
+                self.assertTrue(steering.status()["muted"])
+                steering.unmute()
+                self.assertFalse(steering.status()["muted"])
+        self.assertEqual(self.calls, [])
 
     def test_starts_muted_and_rejects_audio_outside_capture(self):
         steering = self.voice()
