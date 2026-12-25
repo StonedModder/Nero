@@ -1,5 +1,6 @@
 """Local, isolated tests for reviewable source edits."""
 
+import errno
 import os
 import stat
 import tempfile
@@ -11,7 +12,7 @@ from unittest.mock import patch
 import companion.repair as repair
 
 
-class RepairTests(unittest.TestCase):
+class RepairSandbox(unittest.TestCase):
     def setUp(self):
         sandbox = tempfile.TemporaryDirectory()
         self.addCleanup(sandbox.cleanup)
@@ -33,6 +34,11 @@ class RepairTests(unittest.TestCase):
         except (NotImplementedError, OSError) as exc:
             self.skipTest(f"Local symbolic links unavailable: {exc}")
 
+    def assert_no_temporary_files(self):
+        self.assertEqual(list(self.source.parent.iterdir()), [self.source])
+
+
+class RepairTests(RepairSandbox):
     def test_preview_is_immutable_and_does_not_write(self):
         edit = self.proposal()
         self.assertEqual(self.source.read_bytes(), self.original)
@@ -79,6 +85,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), self.original)
         self.assertEqual(stat.S_IMODE(self.source.stat().st_mode), mode)
         self.assertEqual(redo.digest, edit.digest)
+        self.assert_no_temporary_files()
 
     def test_approval_is_exact_and_required(self):
         edit = self.proposal()
@@ -90,6 +97,13 @@ class RepairTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     repair.apply(edit, approval)
                 self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+    def test_rejects_non_proposal_before_writing(self):
+        with self.assertRaises(TypeError):
+            repair.apply(object(), "approved")
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
 
     def test_rejects_stale_source_even_outside_match(self):
         edit = self.proposal()
@@ -111,7 +125,7 @@ class RepairTests(unittest.TestCase):
         self.source.write_bytes(b"aaa\n")
         for old, new in (
             ("missing", "x"), ("", "x"), ("a", "x"),
-            ("aa", "x"), ("aaa", "aaa"), ("aaa", "\0"),
+            ("aa", "x"), ("aaa", "aaa"), ("aaa", "aaa\0"),
         ):
             with self.subTest(old=old, new=new):
                 with self.assertRaises(ValueError):
@@ -245,4 +259,395 @@ class RepairTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "replace failed"):
                 repair.apply(edit, edit.digest)
         self.assertEqual(self.source.read_bytes(), self.original)
-        self.assertEqual(list(self.source.parent.iterdir()), [self.source])
+        self.assert_no_temporary_files()
+
+    def test_flush_failure_leaves_original_and_removes_temporary_file(self):
+        edit = self.proposal()
+        with (
+            patch.object(repair.os, "fsync", side_effect=OSError("flush failed")),
+            patch.object(repair.os, "replace") as replace,
+        ):
+            with self.assertRaisesRegex(OSError, "flush failed"):
+                repair.apply(edit, edit.digest)
+            replace.assert_not_called()
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+    def test_access_check_failure_precedes_source_copy_and_replace(self):
+        edit = self.proposal()
+
+        def reject(target, temporary):
+            self.assertEqual(target, self.source)
+            self.assertEqual(temporary.stat().st_size, 0)
+            raise PermissionError("Cannot verify access permissions")
+
+        with (
+            patch.object(repair, "_check_access", side_effect=reject),
+            patch.object(repair.os, "replace") as replace,
+        ):
+            with self.assertRaisesRegex(PermissionError, "Cannot verify"):
+                repair.apply(edit, edit.digest)
+            replace.assert_not_called()
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+    def test_final_access_check_failure_keeps_original(self):
+        edit = self.proposal()
+        with (
+            patch.object(
+                repair, "_check_access",
+                side_effect=[None, PermissionError("Access mismatch")],
+            ),
+            patch.object(repair.os, "replace") as replace,
+        ):
+            with self.assertRaisesRegex(PermissionError, "Access mismatch"):
+                repair.apply(edit, edit.digest)
+            replace.assert_not_called()
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+    def test_simulated_windows_explicit_dacl_rejects_apply_before_copy(self):
+        edit = self.proposal()
+        inspected = []
+
+        def descriptor(path):
+            inspected.append(path)
+            if path == self.source:
+                return b"owner-group-explicit-dacl"
+            self.assertEqual(path.parent, self.source.parent)
+            self.assertEqual(path.stat().st_size, 0)
+            return b"owner-group-inherited-dacl"
+
+        with (
+            patch.object(repair, "_WINDOWS", True),
+            patch.object(repair, "_windows_access", side_effect=descriptor),
+            patch.object(repair.os, "replace") as replace,
+        ):
+            with self.assertRaisesRegex(PermissionError, "Windows access"):
+                repair.apply(edit, edit.digest)
+            replace.assert_not_called()
+
+        self.assertEqual(len(inspected), 2)
+        self.assertEqual(inspected[0], self.source)
+        self.assertNotEqual(inspected[1], self.source)
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+    def test_simulated_windows_explicit_dacl_rejects_undo(self):
+        edit = self.proposal()
+        undo = repair.apply(edit, edit.digest)
+        edited = self.source.read_bytes()
+
+        with (
+            patch.object(repair, "_WINDOWS", True),
+            patch.object(
+                repair, "_windows_access",
+                side_effect=[b"explicit-dacl", b"inherited-dacl"],
+            ) as access,
+            patch.object(repair.os, "replace") as replace,
+        ):
+            with self.assertRaisesRegex(PermissionError, "Windows access"):
+                repair.apply(undo, undo.digest)
+            replace.assert_not_called()
+            self.assertEqual(access.call_count, 2)
+
+        self.assertEqual(self.source.read_bytes(), edited)
+        self.assert_no_temporary_files()
+
+    def test_simulated_windows_matching_access_allows_apply_and_undo(self):
+        edit = self.proposal()
+        descriptor = b"matching-owner-group-dacl"
+
+        with (
+            patch.object(repair, "_WINDOWS", True),
+            patch.object(repair, "_windows_access", return_value=descriptor) as access,
+        ):
+            undo = repair.apply(edit, edit.digest)
+            self.assertEqual(
+                self.source.read_bytes(), self.original.replace(b"1", b"2")
+            )
+            self.assertEqual(access.call_count, 4)
+            repair.apply(undo, undo.digest)
+            self.assertEqual(access.call_count, 8)
+
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+    def test_simulated_windows_final_descriptor_mismatch_prevents_replace(self):
+        edit = self.proposal()
+        descriptors = [b"same", b"same", b"same", b"different"]
+
+        with (
+            patch.object(repair, "_WINDOWS", True),
+            patch.object(
+                repair, "_windows_access", side_effect=descriptors
+            ) as access,
+            patch.object(repair.os, "replace") as replace,
+        ):
+            with self.assertRaisesRegex(PermissionError, "Windows access"):
+                repair.apply(edit, edit.digest)
+            replace.assert_not_called()
+            self.assertEqual(access.call_count, 4)
+
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+    def test_simulated_windows_unreadable_descriptor_prevents_replace(self):
+        edit = self.proposal()
+
+        for descriptors in (
+            [PermissionError("Descriptor unavailable")],
+            [b"original", PermissionError("Descriptor unavailable")],
+            [b"same", b"same", PermissionError("Descriptor unavailable")],
+            [b"same", b"same", b"same", PermissionError("Descriptor unavailable")],
+        ):
+            with self.subTest(read_number=len(descriptors)):
+                with (
+                    patch.object(repair, "_WINDOWS", True),
+                    patch.object(
+                        repair, "_windows_access", side_effect=descriptors
+                    ),
+                    patch.object(repair.os, "replace") as replace,
+                ):
+                    with self.assertRaisesRegex(PermissionError, "unavailable"):
+                        repair.apply(edit, edit.digest)
+                    replace.assert_not_called()
+                self.assertEqual(self.source.read_bytes(), self.original)
+                self.assert_no_temporary_files()
+
+    def test_simulated_windows_empty_descriptors_are_not_accepted(self):
+        edit = self.proposal()
+        with (
+            patch.object(repair, "_WINDOWS", True),
+            patch.object(repair, "_windows_access", return_value=b""),
+            patch.object(repair.os, "replace") as replace,
+        ):
+            with self.assertRaisesRegex(PermissionError, "Windows access"):
+                repair.apply(edit, edit.digest)
+            replace.assert_not_called()
+        self.assertEqual(self.source.read_bytes(), self.original)
+        self.assert_no_temporary_files()
+
+
+if os.name == "nt":
+    class WindowsAccessTests(RepairSandbox):
+        """Exercise real Windows descriptors on sandbox files with persistent ACLs."""
+
+        def set_explicit_windows_dacl(self):
+            """Give only the sandbox source a protected, owner-writable DACL."""
+            import ctypes
+            from ctypes import wintypes
+
+            advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            convert = advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW
+            convert.argtypes = (
+                wintypes.LPCWSTR,
+                wintypes.DWORD,
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.POINTER(wintypes.DWORD),
+            )
+            convert.restype = wintypes.BOOL
+
+            get_dacl = advapi.GetSecurityDescriptorDacl
+            get_dacl.argtypes = (
+                ctypes.c_void_p,
+                ctypes.POINTER(wintypes.BOOL),
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.POINTER(wintypes.BOOL),
+            )
+            get_dacl.restype = wintypes.BOOL
+
+            set_access = advapi.SetNamedSecurityInfoW
+            set_access.argtypes = (
+                wintypes.LPWSTR,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            )
+            set_access.restype = wintypes.DWORD
+
+            free = kernel.LocalFree
+            free.argtypes = (ctypes.c_void_p,)
+            free.restype = ctypes.c_void_p
+
+            descriptor = ctypes.c_void_p()
+            # OWNER RIGHTS and Local System retain full access.
+            if not convert(
+                "D:P(A;;FA;;;OW)(A;;FA;;;SY)", 1, ctypes.byref(descriptor), None
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+            try:
+                present = wintypes.BOOL()
+                defaulted = wintypes.BOOL()
+                dacl = ctypes.c_void_p()
+                if not get_dacl(
+                    descriptor, ctypes.byref(present), ctypes.byref(dacl),
+                    ctypes.byref(defaulted),
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                self.assertTrue(present.value)
+                self.assertIsNotNone(dacl.value)
+
+                # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION and
+                # PROTECTED_DACL_SECURITY_INFORMATION.
+                error = set_access(
+                    str(self.source), 1, 0x80000004, None, None, dacl, None
+                )
+                if error:
+                    raise ctypes.WinError(error)
+            finally:
+                free(descriptor)
+
+        def test_windows_inherited_access_survives_apply_and_undo(self):
+            original_access = repair._windows_access(self.source)
+            self.assertTrue(original_access)
+            edit = self.proposal()
+            undo = repair.apply(edit, edit.digest)
+            self.assertEqual(repair._windows_access(self.source), original_access)
+            self.assertEqual(
+                self.source.read_bytes(), self.original.replace(b"1", b"2")
+            )
+            repair.apply(undo, undo.digest)
+            self.assertEqual(repair._windows_access(self.source), original_access)
+            self.assertEqual(self.source.read_bytes(), self.original)
+            self.assert_no_temporary_files()
+
+        def test_windows_explicit_dacl_rejects_apply_without_permission_loss(self):
+            inherited = repair._windows_access(self.source)
+            self.set_explicit_windows_dacl()
+            explicit = repair._windows_access(self.source)
+            self.assertNotEqual(explicit, inherited)
+            with self.source.open("r+b"):
+                pass
+
+            edit = self.proposal()
+            with patch.object(repair.os, "replace") as replace:
+                with self.assertRaisesRegex(PermissionError, "Windows access"):
+                    repair.apply(edit, edit.digest)
+                replace.assert_not_called()
+
+            self.assertEqual(repair._windows_access(self.source), explicit)
+            self.assertEqual(self.source.read_bytes(), self.original)
+            self.assert_no_temporary_files()
+
+        def test_windows_explicit_dacl_rejects_undo_without_permission_loss(self):
+            edit = self.proposal()
+            undo = repair.apply(edit, edit.digest)
+            edited = self.source.read_bytes()
+            inherited = repair._windows_access(self.source)
+            self.set_explicit_windows_dacl()
+            explicit = repair._windows_access(self.source)
+            self.assertNotEqual(explicit, inherited)
+            with self.source.open("r+b"):
+                pass
+
+            with patch.object(repair.os, "replace") as replace:
+                with self.assertRaisesRegex(PermissionError, "Windows access"):
+                    repair.apply(undo, undo.digest)
+                replace.assert_not_called()
+
+            self.assertEqual(repair._windows_access(self.source), explicit)
+            self.assertEqual(self.source.read_bytes(), edited)
+            self.assert_no_temporary_files()
+
+        def test_windows_unreadable_descriptor_prevents_replacement(self):
+            edit = self.proposal()
+            with (
+                patch.object(
+                    repair, "_windows_access",
+                    side_effect=PermissionError("Security descriptor unavailable"),
+                ),
+                patch.object(repair.os, "replace") as replace,
+            ):
+                with self.assertRaisesRegex(PermissionError, "descriptor unavailable"):
+                    repair.apply(edit, edit.digest)
+                replace.assert_not_called()
+
+            self.assertEqual(self.source.read_bytes(), self.original)
+            self.assert_no_temporary_files()
+
+
+if os.name == "posix":
+    class PosixAccessTests(RepairSandbox):
+        def test_owner_and_group_survive_apply_and_undo(self):
+            original = self.source.stat()
+            original_owner = (original.st_uid, original.st_gid)
+            edit = self.proposal()
+            undo = repair.apply(edit, edit.digest)
+            edited = self.source.stat()
+            self.assertEqual((edited.st_uid, edited.st_gid), original_owner)
+            repair.apply(undo, undo.digest)
+            restored = self.source.stat()
+            self.assertEqual((restored.st_uid, restored.st_gid), original_owner)
+            self.assertEqual(self.source.read_bytes(), self.original)
+            self.assert_no_temporary_files()
+
+        def test_different_access_acl_rejects_apply_before_copy(self):
+            edit = self.proposal()
+
+            def acl(path):
+                if path == self.source:
+                    return b"explicit-source-acl"
+                self.assertEqual(path.stat().st_size, 0)
+                return None
+
+            with (
+                patch.object(repair, "_posix_acl", side_effect=acl),
+                patch.object(repair.os, "replace") as replace,
+            ):
+                with self.assertRaisesRegex(PermissionError, "POSIX access ACL"):
+                    repair.apply(edit, edit.digest)
+                replace.assert_not_called()
+            self.assertEqual(self.source.read_bytes(), self.original)
+            self.assert_no_temporary_files()
+
+        def test_different_access_acl_rejects_undo(self):
+            edit = self.proposal()
+            undo = repair.apply(edit, edit.digest)
+            edited = self.source.read_bytes()
+            with (
+                patch.object(
+                    repair, "_posix_acl", side_effect=[b"custom-acl", None]
+                ),
+                patch.object(repair.os, "replace") as replace,
+            ):
+                with self.assertRaisesRegex(PermissionError, "POSIX access ACL"):
+                    repair.apply(undo, undo.digest)
+                replace.assert_not_called()
+            self.assertEqual(self.source.read_bytes(), edited)
+            self.assert_no_temporary_files()
+
+        def test_acl_read_error_prevents_replacement(self):
+            edit = self.proposal()
+            with (
+                patch.object(
+                    repair.os, "getxattr", create=True,
+                    side_effect=PermissionError(errno.EACCES, "Access denied"),
+                ),
+                patch.object(repair.os, "replace") as replace,
+            ):
+                with self.assertRaises(PermissionError):
+                    repair.apply(edit, edit.digest)
+                replace.assert_not_called()
+            self.assertEqual(self.source.read_bytes(), self.original)
+            self.assert_no_temporary_files()
+
+        def test_acl_changed_by_chmod_prevents_replacement(self):
+            edit = self.proposal()
+            with (
+                patch.object(
+                    repair, "_posix_acl",
+                    side_effect=[None, None, None, b"changed-acl"],
+                ),
+                patch.object(repair.os, "replace") as replace,
+            ):
+                with self.assertRaisesRegex(PermissionError, "POSIX access ACL"):
+                    repair.apply(edit, edit.digest)
+                replace.assert_not_called()
+            self.assertEqual(self.source.read_bytes(), self.original)
+            self.assert_no_temporary_files()

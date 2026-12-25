@@ -5,16 +5,24 @@ tags: [nero]
 
 # Review and undo an edit
 
-Preview a change to one C or C++ source file, check the exact lines, and approve it before anything is written. You can review and approve the reverse change to undo it.
+Preview a change to one C or C++ file, check the exact lines and approve the change before Nero replaces the file. To undo it, review and approve the reverse change.
 
-This is a local Python library. It does not build or run your source code.
+This local Python library does not build or run your source code.
 
 ## Before you start
 
 - Use Python 3.12 with the Nero project available for import.
-- Work in a trusted local project. Save your files and pause automatic formatters, synchronization and other writers until you finish.
-- Use a regular UTF-8 source or header file no larger than 1 MiB. The file and its parent directories must not be links or junctions.
-- Have a separate trusted local approval interface available. It must show the project, file, diff and digest, and return the exact digest only after you approve. Without that interface, stop after previewing.
+- Work in a trusted local project. Save your files and pause automatic formatters, synchronization and other writers.
+- Choose a regular UTF-8 source or header file no larger than 1 MiB. The edited version must also fit this limit.
+- Use consistent LF or CRLF line endings. The file and its parent directories must not be links or junctions.
+- Keep a backup or version history. The undo proposal stays in memory.
+- Have a separate trusted local approval interface available. It must display the project, file, diff and digest, and return the exact digest only after you approve.
+
+**Without a trusted approval interface, stop after previewing.**
+
+On Windows, Nero checks whether the replacement would have the same owner, group and discretionary access control list (DACL) as the source. A writable file can still have custom permissions that a replacement would lose. Nero refuses that replacement rather than resetting its permissions.
+
+On POSIX systems, Nero checks ownership and permission bits. It also compares POSIX access ACLs where the operating system exposes them through `system.posix_acl_access`. If your project relies on other filesystem-specific security settings, use your usual permission-preserving editing workflow.
 
 ## Preview the change
 
@@ -34,9 +42,9 @@ print(edit.diff)
 print(edit.digest)
 ```
 
-You should see the old line marked `-`, the replacement marked `+`, and a 64-character digest. The file is still unchanged.
+You should see the original line marked `-`, the replacement marked `+` and a 64-character digest. The file is still unchanged.
 
-Check the surrounding lines as well as the replacement. The search is literal, so it can also match text in a comment or a string.
+Check the project directory, file name and surrounding lines. The search is literal, so it can also match text in a comment or string.
 
 ## Approve and apply
 
@@ -49,7 +57,9 @@ undo = apply(edit, approval)
 
 Do not substitute `edit.digest` for the approval. The digest identifies the change; it does not establish that someone reviewed it.
 
-Reopen the file. You should see `return 2;`. The replacement keeps the file's permission bits and existing LF or CRLF line-ending style.
+Reopen the file. You should see `return 2;`. The replacement keeps the existing LF or CRLF line-ending style and file permission bits.
+
+Nero checks the current source contents before replacing the file. It stages the replacement in the same directory and checks access permissions before copying the source into the temporary file and again before replacing the original. If these checks fail, the source is not replaced.
 
 ## Undo the change
 
@@ -62,7 +72,9 @@ print(undo.diff)
 print(undo.digest)
 ```
 
-The reverse diff should remove `return 2;` and restore `return 1;`. Review it separately in the trusted approval interface, then paste its approval:
+The reverse diff should remove `return 2;` and restore `return 1;`.
+
+Review the reverse change separately in your trusted approval interface. Paste its approval when prompted:
 
 ```python
 undo_approval = input("Paste the approved undo digest: ")
@@ -71,13 +83,19 @@ redo = apply(undo, undo_approval)
 
 Reopen the file to confirm the original contents are back. A redo also needs its own review.
 
+Undo checks the current contents and permissions again. It will not overwrite later edits or replace a file whose checked access permissions cannot be preserved.
+
 ## If something goes wrong
 
 - **No match or multiple matches:** Include more surrounding text in the search. Check spelling and indentation.
 - **Approval rejected:** Check that the approval belongs to the displayed proposal. Do not reuse the forward approval for undo.
-- **Source changed:** Stop and inspect the current file. Create a new proposal against that version rather than overwriting later work.
+- **Source changed:** Inspect the current file and create a new proposal against that version. Do not overwrite later work.
 - **Invalid path or file:** Use a project-relative source path without `..`. Check for links, unsupported extensions, mixed line endings, invalid UTF-8 or a file exceeding the size limit.
+- **Windows access permissions cannot be preserved:** The source was not replaced. Check the file's **Properties → Security → Advanced** settings. If it has custom permissions, use your normal permission-preserving editing workflow instead.
+- **Ownership or POSIX ACL mismatch:** The replacement would change who can access the file. Use an editor that supports your project's ownership and ACL requirements.
 - **Replacement failed:** Check write permissions, free space and open file locks. Inspect the file before trying again.
-- **Python session closed:** The in-memory undo proposal is gone. Use your saved backup or version history, or review a new reverse edit against the current file.
+- **Python session closed:** The in-memory undo proposal is gone. Use your backup or version history, or review a new reverse edit against the current file.
+
+Do not weaken or reset file permissions to force an edit or undo.
 
 [Start Here](Start%20Here.md)

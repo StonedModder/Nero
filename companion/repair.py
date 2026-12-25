@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import errno
 import hashlib
 import os
 import stat
@@ -11,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
 MAX_BYTES = 1024 * 1024
+_WINDOWS = os.name == "nt"
 _SUFFIXES = frozenset({
     ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl",
 })
@@ -45,6 +47,7 @@ def _root_path(root: str | os.PathLike[str]) -> Path:
             raise ValueError("Ambiguous project directory")
     elif windows.drive or "\\" in raw:
         raise ValueError("Invalid project directory")
+
     root_path = Path(raw)
     if not root_path.is_absolute():
         root_path = Path.cwd() / root_path
@@ -196,17 +199,97 @@ def propose(
     return Proposal(directory, relative, before, after.encode("utf-8"))
 
 
+def _windows_access(path: Path) -> bytes:
+    """Read the self-relative Windows owner, group and DACL descriptor."""
+    import ctypes
+    from ctypes import wintypes
+
+    get_security = ctypes.WinDLL(
+        "advapi32", use_last_error=True
+    ).GetFileSecurityW
+    get_security.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    get_security.restype = wintypes.BOOL
+
+    # OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+    # DACL_SECURITY_INFORMATION. No SACL privileges are required.
+    information = 0x00000001 | 0x00000002 | 0x00000004
+    needed = wintypes.DWORD()
+    if not get_security(str(path), information, None, 0, ctypes.byref(needed)):
+        error = ctypes.get_last_error()
+        if error != 122:  # ERROR_INSUFFICIENT_BUFFER
+            raise ctypes.WinError(error)
+    if not needed.value:
+        raise PermissionError("Cannot verify Windows access permissions")
+
+    buffer = ctypes.create_string_buffer(needed.value)
+    if not get_security(
+        str(path), information, buffer, len(buffer), ctypes.byref(needed)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not 0 < needed.value <= len(buffer):
+        raise PermissionError("Invalid Windows security descriptor length")
+    return buffer.raw[:needed.value]
+
+
+def _posix_acl(path: Path) -> bytes | None:
+    """Read the POSIX access ACL where the host exposes it as an xattr."""
+    if not hasattr(os, "getxattr"):
+        return None
+    try:
+        return os.getxattr(path, "system.posix_acl_access", follow_symlinks=False)
+    except OSError as exc:
+        if exc.errno in {errno.ENODATA, errno.ENOTSUP}:
+            return None
+        raise
+
+
+def _check_access(target: Path, temporary: Path) -> None:
+    """Reject a replacement whose access permissions cannot be preserved."""
+    if _WINDOWS:
+        original = _windows_access(target)
+        replacement = _windows_access(temporary)
+        if not original or original != replacement:
+            raise PermissionError(
+                "Replacement would change Windows access permissions"
+            )
+        return
+
+    original = target.stat()
+    replacement = temporary.stat()
+    if (original.st_uid, original.st_gid) != (
+        replacement.st_uid, replacement.st_gid
+    ):
+        raise PermissionError("Replacement would change file ownership")
+    if _posix_acl(target) != _posix_acl(temporary):
+        raise PermissionError("Replacement would change the POSIX access ACL")
+
+
 def _replace(target: Path, data: bytes, mode: int) -> None:
+    """Stage in the same directory and replace only after permission checks."""
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(
             mode="wb", dir=target.parent, prefix=".nero-", delete=False
         ) as stream:
             temporary = Path(stream.name)
+            # Never put source text into a staging file with a different DACL.
+            _check_access(target, temporary)
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+
         temporary.chmod(mode)
+        if stat.S_IMODE(temporary.stat().st_mode) != mode:
+            raise PermissionError("Cannot preserve file permission bits")
+
+        # Recheck after chmod and before committing either an edit or an undo.
+        _check_access(target, temporary)
         os.replace(temporary, target)
         temporary = None
     finally:
@@ -226,9 +309,11 @@ def apply(proposal: Proposal, approval: str) -> Proposal:
         raise TypeError("Expected a source edit proposal")
     if type(approval) is not str or approval != proposal.digest:
         raise PermissionError("Approval does not match this proposal")
+
     current, mode = _read(proposal.root, proposal.path)
     if current != proposal._before:
         raise ValueError("Source has changed; review a new proposal")
+
     undo = Proposal(proposal.root, proposal.path, proposal._after, current)
     _replace(proposal.root / proposal.path, proposal._after, mode)
     return undo
