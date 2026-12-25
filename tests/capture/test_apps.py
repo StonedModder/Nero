@@ -63,7 +63,7 @@ class Apps(unittest.TestCase):
 
     def test_verify_launch_shadowmount_and_running(self):
         baseline = {"ok": True, "content": "[GAME] started: PPSA00001 pid=1 app_id=0x11111111\n", "total_bytes": 50}
-        later = {"ok": True, "content": baseline["content"] + "[GAME] started: PPSA12849 pid=77 app_id=0x12345678\n", "total_bytes": 110}
+        later = {"ok": True, "content": baseline["content"] + "[12:34:56]   [GAME] started: PPSA12849 pid=77 app_id=0x12345678\n", "total_bytes": 110}
         status = {"ok": True, "running": True, "app_id": "0x12345678", "title": TITLE}
         with patch.object(apps, "shadowmount_log", side_effect=[baseline, later]), \
              patch.object(apps, "appctl_status", return_value=status):
@@ -76,7 +76,7 @@ class Apps(unittest.TestCase):
 
     def test_verify_launch_reports_exit(self):
         baseline = {"ok": True, "content": "", "total_bytes": 0}
-        later = {"ok": True, "content": "[GAME] started: PPSA12849 pid=9 app_id=0xABCDEF01\n[GAME] finalizing stopped application: PPSA12849 pid=9\n", "total_bytes": 110}
+        later = {"ok": True, "content": "[GAME] started: PPSA12849 pid=9 app_id=0xABCDEF01\n[12:34:57]   [GAME] finalizing stopped application: PPSA12849 pid=9\n", "total_bytes": 110}
         with patch.object(apps, "shadowmount_log", side_effect=[baseline, later]), \
              patch.object(apps, "appctl_status", return_value={"ok": True, "running": False}):
             result = apps.verify_launch("10.0.0.2", TITLE, timeout=1, poll=0.1)

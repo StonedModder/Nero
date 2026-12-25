@@ -19,15 +19,15 @@ from adapters.ps5 import discovery, transport
 from integration import lifecycle
 
 SHADOWMOUNT_PORT = 10101
-APPCTL_PORT = 9114
+APPCTL_PORT = 9117
 LOADER_PORT = 9021
 TITLE = re.compile(r"[A-Z]{4}[0-9]{5}")
 _START = re.compile(
-    r"^\s*\[GAME\] started: ([A-Z]{4}[0-9]{5}) pid=([0-9]+) app_id=0x([0-9A-Fa-f]{1,8})\s*$",
+    r"\[GAME\] started: ([A-Z]{4}[0-9]{5}) pid=([0-9]+) app_id=0x([0-9A-Fa-f]{1,8})\s*\r?$",
     re.MULTILINE,
 )
 _EXIT = re.compile(
-    r"^\s*\[GAME\] (?:process exited, awaiting same-app handoff|finalizing stopped application): "
+    r"\[GAME\] (?:process exited, awaiting same-app handoff|finalizing stopped application): "
     r"([A-Z]{4}[0-9]{5}) pid=([0-9]+)",
     re.MULTILINE,
 )
@@ -260,20 +260,21 @@ def ensure_appctl(addr, timeout=10, payload=None):
         return {"ok": False, "error": "payload_missing"}
     if len(data) > 16 * 1024 * 1024 or not data.startswith(b"\x7fELF"):
         return {"ok": False, "error": "invalid_payload"}
+    sock = None
     try:
         sock, clock = transport.connect_tcp(
             addr, LOADER_PORT, time.monotonic() + timeout, None, cap=3.0
         )
-        try:
-            transport.send_all(sock, data, clock, cap=15.0)
-        finally:
-            sock.close()
+        transport.send_all(sock, data, clock, cap=15.0)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            status = appctl_status(addr, min(2, max(0.2, deadline - time.monotonic())))
+            if status.get("ok"):
+                return {"ok": True, "state": "ready", "action": "loaded"}
+            time.sleep(0.25)
+        return {"ok": False, "error": "load_unconfirmed"}
     except (OSError, ValueError, lifecycle.Failure):
         return {"ok": False, "error": "loader_unavailable"}
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        status = appctl_status(addr, min(2, max(0.2, deadline - time.monotonic())))
-        if status.get("ok"):
-            return {"ok": True, "state": "ready", "action": "loaded"}
-        time.sleep(0.25)
-    return {"ok": False, "error": "load_unconfirmed"}
+    finally:
+        if sock is not None:
+            sock.close()

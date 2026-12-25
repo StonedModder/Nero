@@ -159,7 +159,7 @@ Live capture requires a trusted connection to the PS5 gallery and one confirmed 
 
 `device connect` checks discovery and services, then fetches the latest stable official `ftpsrv-ps5.elf` when no FTP greeting is available. It verifies the release SHA-256 digest before sending the payload to the console loader on TCP 9021. Use `--no-auto-ftp` for a read-only check. The greeting parser accepts both single-line `220 ` replies and multi-line `220-` banners.
 
-`device app status`, `device app verify-launch TITLE` and `device app kill TITLE` use the exact nine-character title ID. Launch evidence comes from ShadowMount Plus's `[GAME] started:` debug-log line read through its POST API on port 10101. The app-control payload (`adapters/ps5/appctl.c`, port 9114) reports the running big app and refuses `kill` unless the visible title matches. `kill` reports `closed` only after a follow-up `status` no longer shows that title; use `unconfirmed` as a warning, not success.
+`device app status`, `device app verify-launch TITLE` and `device app kill TITLE` use the exact nine-character title ID. Launch evidence comes from ShadowMount Plus's `[GAME] started:` debug-log line read through its POST API on port 10101. The app-control payload (`adapters/ps5/appctl.c`, port 9117) reports the running big app and refuses `kill` unless the visible title matches. `kill` reports `closed` only after a follow-up `status` no longer shows that title; use `unconfirmed` as a warning, not success.
 
 ## Update or remove Nero
 

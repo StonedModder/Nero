@@ -56,7 +56,7 @@ In Command Prompt, run `py -3 -IB cli\nero.py device connect -` and type the pri
 
 ## Check, verify or stop the running PS5 app
 
-ShadowMount Plus writes a lifecycle line such as `[GAME] started: PPSA12849 pid=123 app_id=0x12345678` to its debug log. Nero reads that bounded log over the local ShadowMount API (port 10101) and uses a small app-control payload (port 9114) for the live running title.
+ShadowMount Plus writes a lifecycle line such as `[GAME] started: PPSA12849 pid=123 app_id=0x12345678` to its debug log. Nero reads that bounded log over the local ShadowMount API (port 10101) and uses a small app-control payload (port 9117) for the live running title.
 
 1. Build `nero-appctl.elf` from `adapters/ps5/appctl.c` with the PS5 payload SDK and copy it to `%USERPROFILE%\.nero-devices\nero-appctl.elf` (or set `NERO_APPCTL_ELF`). Load it with `py -3 -IB cli\nero.py device app load -` or let `device app kill` load the cached copy.
 2. Run `py -3 -IB cli\nero.py device app status --profile living-room`. `OK none` means no big app is running; otherwise look for `title` and `app_id`.

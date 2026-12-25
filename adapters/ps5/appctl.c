@@ -2,7 +2,7 @@
  * Nero app-control payload.
  *
  * Reports the running big application and closes it only when the caller names
- * the exact title ID. One command per connection on TCP 9114, one answer line:
+ * the exact title ID. One command per connection on TCP 9117, one answer line:
  *   status                    current big app, or none
  *   kill TITLE                stop only when the running title equals TITLE
  *
@@ -25,7 +25,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define NERO_PORT 9114
+#include <ps5/kernel.h>
+
+#ifndef NERO_PORT
+#define NERO_PORT 9117
+#endif
 #define NERO_LOG "/data/nero-appctl.log"
 #define NERO_LINE 256
 #define NERO_NONE 0xffffffffu
@@ -62,38 +66,23 @@ static void log_line(const char *fmt, ...)
     }
 }
 
-static void *open_module(const char *name)
-{
-    const char *dirs[] = {"/system/common/lib/", "/system/priv/lib/", ""};
-    char path[128];
-    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
-    {
-        snprintf(path, sizeof(path), "%s%s", dirs[i], name);
-        void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
-        if (handle != NULL)
-            return handle;
-    }
-    return NULL;
-}
-
 static void resolve(void)
 {
-    void *sys = open_module("libSceSystemService.sprx");
-    void *lnc = open_module("libSceLncUtil.sprx");
-    if (lnc == NULL)
-        lnc = sys;
-    if (lnc != NULL)
-    {
-        lnc_running = (get_running_fn)dlsym(lnc, "sceLncUtilGetAppIdOfRunningBigApp");
-        lnc_title = (get_title_fn)dlsym(lnc, "sceLncUtilGetAppTitleId");
-        lnc_kill = (kill_app_fn)dlsym(lnc, "sceLncUtilKillApp");
-    }
-    if (sys != NULL)
-    {
-        sys_running = (get_running_fn)dlsym(sys, "sceSystemServiceGetAppIdOfRunningBigApp");
-        sys_title = (get_title_fn)dlsym(sys, "sceSystemServiceGetAppTitleId");
-        sys_kill = (sys_kill_fn)dlsym(sys, "sceSystemServiceKillApp");
-    }
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+    int auth = kernel_set_ucred_authid(-1, 0x4801000000000013ULL);
+    void *sys = dlopen("libSceSystemService.sprx", RTLD_LAZY);
+    log_line("nero-appctl: auth=0x%08x module=%d", (uint32_t)auth, sys != NULL);
+    if (sys == NULL)
+        return;
+    lnc_running = (get_running_fn)dlsym(sys, "sceLncUtilGetAppIdOfRunningBigApp");
+    lnc_title = (get_title_fn)dlsym(sys, "sceLncUtilGetAppTitleId");
+    lnc_kill = (kill_app_fn)dlsym(sys, "sceLncUtilKillApp");
+    sys_running = (get_running_fn)dlsym(sys, "sceSystemServiceGetAppIdOfRunningBigApp");
+    sys_title = (get_title_fn)dlsym(sys, "sceSystemServiceGetAppTitleId");
+    sys_kill = (sys_kill_fn)dlsym(sys, "sceSystemServiceKillApp");
 }
 
 static bool valid_title(const char *text)
@@ -230,10 +219,12 @@ static void handle(int client, char *answer, size_t size)
     }
     if (strcmp(line, "status") == 0)
     {
+        resolve();
         status(answer, size);
     }
     else if (strncmp(line, "kill ", 5) == 0)
     {
+        resolve();
         char wanted[32];
         snprintf(wanted, sizeof(wanted), "%s", line + 5);
         kill_title(wanted, answer, size);
@@ -247,9 +238,7 @@ static void handle(int client, char *answer, size_t size)
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
-    resolve();
-    log_line("nero-appctl: listening on %d lnc=%d sys=%d", NERO_PORT,
-             lnc_kill != NULL, sys_kill != NULL);
+    log_line("nero-appctl: starting on %d", NERO_PORT);
     int server = socket(AF_INET, SOCK_STREAM, 0);
     if (server < 0)
         return 1;
@@ -266,6 +255,7 @@ int main(void)
         close(server);
         return 1;
     }
+    log_line("nero-appctl: listening on %d", NERO_PORT);
     for (;;)
     {
         int client = accept(server, NULL, NULL);
