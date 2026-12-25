@@ -8,6 +8,13 @@ MAX_FRAME_BYTES = 3840 * 2160 * 3
 MAX_HISTORY_BYTES = 64 * 1024 * 1024
 MAX_DIMENSION = 4096
 MAX_CAPACITY = 256
+MAX_IDENTITY_LENGTH = 256
+MAX_INTEGER = (1 << 64) - 1
+
+# Reserve space inside the history budget for the stream, two bounded names,
+# the scanline mask, deque blocks and up to 256 frame records, including
+# their sequence integers and bytes object headers.
+METADATA_RESERVE = 128 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,13 +24,22 @@ class _Frame:
 
 
 def _integer(name: str, value: int, minimum: int = 0) -> None:
-    if type(value) is not int or value < minimum:
-        raise ValueError(f"{name} must be an integer >= {minimum}")
+    if type(value) is not int or not minimum <= value <= MAX_INTEGER:
+        raise ValueError(
+            f"{name} must be an integer between {minimum} and {MAX_INTEGER}"
+        )
 
 
 def _identity(name: str, value: str) -> None:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{name} must be a non-empty string")
+    if (
+        type(value) is not str
+        or not 1 <= len(value) <= MAX_IDENTITY_LENGTH
+        or not value.strip()
+    ):
+        raise ValueError(
+            f"{name} must be a nonblank string of at most "
+            f"{MAX_IDENTITY_LENGTH} characters"
+        )
 
 
 def _difference(
@@ -66,11 +82,25 @@ def _difference(
 
 
 class Stream:
-    """Compare consecutive frames from one build, session and frame size.
+    """Compare consecutive RGB24 frames from one build, session and size.
 
-    The history holds immutable RGB24 bytes, bounded by both capacity and
-    MAX_HISTORY_BYTES. Timestamps are nondecreasing milliseconds.
+    Retained history shares a fixed budget between pixels and bounded metadata.
+    Sequence numbers and millisecond timestamps are unsigned 64-bit integers.
     """
+
+    __slots__ = (
+        "_build",
+        "_session",
+        "_capacity",
+        "_refresh_ms",
+        "_frames",
+        "_width",
+        "_height",
+        "_mask",
+        "_last_ms",
+        "_last_full_ms",
+        "_limit",
+    )
 
     def __init__(
         self, build: str, session: str, capacity: int = 8, refresh_ms: int = 2000
@@ -104,7 +134,9 @@ class Stream:
         height: int,
         rgb: bytes,
     ) -> dict:
-        """Validate, compare and retain a frame. Rejected frames change no state."""
+        """Validate, compare and retain a frame. Rejection changes no state."""
+        _identity("build", build)
+        _identity("session", session)
         if build != self._build or session != self._session:
             raise ValueError("build or session does not match this stream")
         _integer("seq", seq)
@@ -129,9 +161,14 @@ class Stream:
                 raise ValueError("timestamps cannot go backwards")
 
         if not self._frames:
+            limit = min(
+                self._capacity, (MAX_HISTORY_BYTES - METADATA_RESERVE) // size
+            )
+            if limit < 1:
+                raise ValueError("frame does not fit the history memory budget")
             self._width = width
             self._height = height
-            self._limit = min(self._capacity, MAX_HISTORY_BYTES // size)
+            self._limit = limit
             self._mask = int.from_bytes(b"\x01\x00\x00" * width, "little")
             kind = "full"
             box = [0, 0, width, height]

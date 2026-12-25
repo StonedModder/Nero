@@ -1,6 +1,7 @@
 """Host-only tests for bounded RGB24 frame comparison."""
 
 import random
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -107,7 +108,8 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(self.stream.recent(), [2])
 
     def test_total_history_byte_limit_overrides_capacity(self):
-        with patch.object(vision, "MAX_HISTORY_BYTES", len(self.black) * 2 + 1):
+        budget = vision.METADATA_RESERVE + len(self.black) * 2 + 1
+        with patch.object(vision, "MAX_HISTORY_BYTES", budget):
             self.stream = vision.Stream("build-a", "session-a", capacity=8)
             for seq in range(6):
                 self.push(seq, seq, bytes([seq]) * len(self.black))
@@ -115,6 +117,95 @@ class StreamTests(unittest.TestCase):
             self.assertEqual(self.stream.crop(4, [0, 0, 1, 1]), b"\x04" * 3)
             with self.assertRaises(KeyError):
                 self.stream.crop(3, [0, 0, 1, 1])
+
+    def test_budget_must_fit_metadata_and_one_frame(self):
+        budget = vision.METADATA_RESERVE + len(self.black) - 1
+        with patch.object(vision, "MAX_HISTORY_BYTES", budget):
+            with self.assertRaises(ValueError):
+                self.push(1, 0, self.black)
+            self.assertEqual(self.stream.recent(), [])
+            result = self.stream.push("build-a", "session-a", 1, 0, 1, 1, bytes(3))
+            self.assertEqual(result["kind"], "full")
+
+    def test_oversized_sequence_cannot_consume_history_budget(self):
+        # Scale down the budget to reproduce the oversized-integer failure
+        # without allocating a multi-megabyte integer in the test process.
+        budget = vision.METADATA_RESERVE + 1024
+        oversized = 1 << (budget * 8)
+        self.assertGreater(sys.getsizeof(oversized), budget)
+        with patch.object(vision, "MAX_HISTORY_BYTES", budget):
+            stream = vision.Stream("b", "s")
+            with self.assertRaises(ValueError):
+                stream.push("b", "s", oversized, 0, 1, 1, bytes(3))
+            self.assertEqual(stream.recent(), [])
+            result = stream.push("b", "s", 0, 0, 1, 1, bytes(3))
+            self.assertEqual(result["kind"], "full")
+            self.assertEqual(stream.recent(), [0])
+
+    def test_metadata_integer_boundaries_and_rejection(self):
+        maximum = (1 << 64) - 1
+        self.stream = vision.Stream("build-a", "session-a", refresh_ms=maximum)
+        self.push(0, 0, self.black)
+        for oversized in (maximum + 1, 1 << 100_000):
+            with self.assertRaises(ValueError):
+                self.push(oversized, 1, self.black)
+            with self.assertRaises(ValueError):
+                self.push(1, oversized, self.black)
+            with self.assertRaises(ValueError):
+                vision.Stream("b", "s", refresh_ms=oversized)
+            with self.assertRaises(ValueError):
+                self.stream.crop(oversized, [0, 0, 1, 1])
+            self.assertEqual(self.stream.recent(), [0])
+        result = self.push(maximum, maximum, self.black)
+        self.assertEqual(result["kind"], "refresh")
+        self.assertEqual(self.stream.recent(), [0, maximum])
+        self.assertEqual(self.stream.crop(maximum, [0, 0, 1, 1]), bytes(3))
+
+    def test_identity_metadata_is_bounded(self):
+        class AttachedString(str):
+            pass
+
+        longest = "\U0001f535" * vision.MAX_IDENTITY_LENGTH
+        stream = vision.Stream(longest, longest)
+        self.assertEqual(
+            stream.push(longest, longest, 1, 0, 1, 1, bytes(3))["kind"], "full"
+        )
+        attached = AttachedString("b")
+        attached.payload = bytes(1024)
+        for invalid in (longest + "x", attached):
+            with self.assertRaises(ValueError):
+                vision.Stream(invalid, "s")
+            with self.assertRaises(ValueError):
+                vision.Stream("b", invalid)
+        with self.assertRaises(ValueError):
+            self.stream.push(
+                AttachedString("build-a"), "session-a", 1, 0, 4, 3, self.black
+            )
+        self.assertEqual(self.stream.recent(), [])
+
+    def test_metadata_reserve_covers_maximum_retained_records(self):
+        build = "\U0001f535" * vision.MAX_IDENTITY_LENGTH
+        session = "\U0001f534" * vision.MAX_IDENTITY_LENGTH
+        maximum = (1 << 64) - 1
+        stream = vision.Stream(build, session, vision.MAX_CAPACITY, maximum)
+        width = vision.MAX_DIMENSION
+        size = width * 3
+        for offset in range(vision.MAX_CAPACITY + 32):
+            seq = maximum - vision.MAX_CAPACITY - 31 + offset
+            stream.push(build, session, seq, maximum, width, 1, bytes(size))
+
+        self.assertEqual(len(stream.recent()), vision.MAX_CAPACITY)
+        retained = sys.getsizeof(stream)
+        retained += sum(
+            sys.getsizeof(getattr(stream, name)) for name in stream.__slots__
+        )
+        for frame in stream._frames:
+            retained += sys.getsizeof(frame)
+            retained += sys.getsizeof(frame.seq)
+            retained += sys.getsizeof(frame.rgb)
+        payload = size * vision.MAX_CAPACITY
+        self.assertLessEqual(retained - payload, vision.METADATA_RESERVE)
+        self.assertLessEqual(retained, vision.MAX_HISTORY_BYTES)
 
     def test_invalid_configuration(self):
         for build, session in (("", "s"), ("b", " "), (None, "s"), ("b", 3)):
@@ -251,3 +342,13 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(result["box"], [0, 0, width, height])
         self.assertEqual(result["changed"], width * height)
         self.assertEqual(self.stream.crop(2, [1919, 1079, 1, 1]), b"\0\0\x80")
+
+    def test_default_history_retains_eight_full_hd_frames(self):
+        width, height = 1920, 1080
+        black = bytes(width * height * 3)
+        for seq in range(9):
+            self.stream.push(
+                "build-a", "session-a", seq, seq, width, height, black
+            )
+        self.assertEqual(self.stream.recent(), list(range(1, 9)))
+        self.assertEqual(self.stream.crop(1, [0, 0, 1, 1]), bytes(3))
