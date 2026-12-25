@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ("cli/nero.py", "host/projects.py", "templates/catalog.json", "adapters/presence.py", "host/devices.py",
-         "integration/lifecycle.py", "adapters/local_app.py")
+         "integration/lifecycle.py", "adapters/local_app.py", "adapters/title_export.py")
 TEMPLATES = ("text", "graphics", "menu", "networking", "utility", "2d", "tests")
 HEX = re.compile(r"[0-9a-f]{64}")
 TIMEOUT = 300

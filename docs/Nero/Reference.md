@@ -92,6 +92,57 @@ py -3 -IB ../NeroTools/cli/nero.py app --host --sha256 $build status install lau
 
 If the code is rejected, check the folder name, rebuild and use the new code. If closing fails, check your PC before trying again. Do not start a second copy. Type `cd ..` to return to the Nero folder. For a visual example, see [[App pictures]].
 
+## Check a native build before handing it off
+
+Use Windows PowerShell in the extracted preview folder. You need Python 3.12 or newer. Only use your own private folders. Keep them separate from the Nero source, the SDK and each other. None of these commands pairs with or controls a console.
+
+1. Replace `D:\MyBuild` with the folder containing your `nero.elf` and `build.json`. Inspect it. If it came from WSL, select its Windows folder on the same drive.
+
+```powershell
+$build = 'D:\MyBuild'
+$info = py -3 -IB cli/nero.py title inspect $build | ConvertFrom-Json
+$info
+```
+
+2. Look for `packager_input` and check that `binary` matches your original build receipt. This is **not** an installed app. To give a verified copy to your development packaging tool, replace `D:\PrivateOutput` with an existing private folder.
+
+```powershell
+py -3 -IB cli/nero.py title prepare $build --out 'D:\PrivateOutput' --sha256 $info.sha256
+```
+
+3. Look for `prepared`. The new `build-` folder has the executable and its receipt. Use your own development tool to export the title. Nero does not sign it. Renaming the executable is not packaging.
+
+### If you already have a complete title folder
+
+Use a trusted export with `eboot.bin` and `sce_sys/param.json`. The export must contain only the app files. Nero checks the layout and bytes, **not** whether the console accepts them. The following example copies a folder. It does not register, install or start the title.
+
+1. Replace the three example values. Use your actual title ID, not the display name. Choose an existing private inbox with an existing `library` subfolder. Only `library` may be watched for imports. Leave the inbox itself unwatched.
+2. Run the first block. Check for `title_folder` and the expected title ID. The long `sha256` value identifies all the files together. Use only an export you trust.
+
+```powershell
+$source = 'D:\MyExport'
+$inbox = 'D:\MyInbox'
+$id = 'DEMO00001'
+$export = py -3 -IB cli/nero.py title inspect $source | ConvertFrom-Json
+$export
+```
+
+3. Check the destination, copy once and read it back. If an importer watches the library, this may trigger that importer. Use an unwatched library to test the copy alone.
+
+```powershell
+py -3 -IB cli/nero.py title status $source --inbox $inbox --title $id --sha256 $export.sha256
+py -3 -IB cli/nero.py title stage $source --inbox $inbox --title $id --sha256 $export.sha256
+py -3 -IB cli/nero.py title status $source --inbox $inbox --title $id --sha256 $export.sha256
+```
+
+Expect `absent` on a fresh library, then `staged` twice. An identical copy is reused. `registration: unknown` means there is no confirmation from the console. Check your development host separately. Do not treat a library entry as proof the app launched.
+
+- `atomic_publish_unsupported`: use Windows Python on a Windows drive. In Ubuntu use a Linux filesystem for the inbox, not a Windows drive mounted in WSL. Nero will not risk replacing an existing directory.
+- `title_export_required`: select the complete export, not a build or ZIP. `check_folders`: check that the folders exist, including `library`, and that you can use them.
+- `wrong_digest` or `destination_conflict`: compare with your original copy. Keep the old version. Use a fresh inbox for a new build. If the copy was interrupted, run `status` before retrying.
+
+For a development connection, see [[Check a connection]].
+
 ## Update or remove Nero
 
 Use [[Set up Nero]] to remove the tools only when finished. Keep your own projects and any backups. Extract a newer preview into a **new** folder, then repeat setup there. Do not overwrite an old project.

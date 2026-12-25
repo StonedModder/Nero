@@ -71,6 +71,23 @@ def main(argv=None):
     app.add_argument("--sha256", required=True, help="full build hash of your trusted PC program")
     app.add_argument("steps", nargs="+", metavar="ACTION",
                      help="1-16 steps: status, install, launch, restart, stop")
+    titles = subs.add_parser('title', help='inspect, prepare or stage a native development export',
+                             description='Exact file copies only. Does not install or launch an app.')
+    steps = titles.add_subparsers(dest='step', required=True)
+    for label, summary in [('inspect', 'read a native build or full title folder without writing'),
+                           ('prepare', 'copy a trusted native build for a development packager'),
+                           ('status', 'verify the selected title in a private inbox'),
+                           ('stage', 'publish a new complete folder to a private inbox')]:
+        step = steps.add_parser(label, help=summary, description=summary, allow_abbrev=False)
+        step.add_argument('source', type=Path, help='trusted folder, not a single executable')
+        if label != 'inspect':
+            step.add_argument('--sha256', required=True, help='full folder hash from inspect')
+            if label == 'prepare':
+                step.add_argument('--out', dest='inbox', type=Path, required=True, help='existing private output folder')
+            else:
+                step.add_argument('--title', required=True, help='expected title ID from your project')
+                step.add_argument('--inbox', type=Path, required=True, help='trusted parent of an existing library directory')
+        step.add_argument('--timeout-ms', type=int, default=30000, help='1 to 120000, checked between blocks')
     native = subs.add_parser(
         "build-native", help="cross-build the bundled PS5 demo (source checkout only)"
     )
@@ -112,6 +129,21 @@ def main(argv=None):
         if sys.version_info < (3, 12):
             raise projects.Error("Python 3.12 or newer required")
         match args.command:
+            case 'title':
+                import threading
+                export = bundled(ROOT / 'adapters/title_export.py')
+                try:
+                    handoff = export.Title(args.source, getattr(args, 'inbox', None),
+                                           getattr(args, 'title', None), getattr(args, 'sha256', None),
+                                           prepare=args.step == 'prepare')
+                    result = handoff.request({'version': 1, 'operation': 'title', 'action': args.step,
+                                              'timeout_ms': args.timeout_ms}, threading.Event())
+                except export.Refused as exc:
+                    result = {'ok': False, 'error': str(exc)}
+                except (OSError, ValueError):
+                    result = {'ok': False, 'error': 'check_folders'}
+                print(json.dumps(result, separators=(',', ':')))
+                return 0 if result['ok'] else 1
             case "app":
                 try:
                     with host_session(args.sha256) as session:
