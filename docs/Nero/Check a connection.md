@@ -45,9 +45,14 @@ py -3 -IB cli\nero.py device status -
 
 ## Check PS5 services separately
 
-From the full source folder, run `py -3 -B -m adapters.ps5.discovery -` and enter the private address when prompted. Or use `--profile living-room` instead of `-` for a saved console. This checks one device without pressing buttons, starting services or writing files.
+In Command Prompt, run `py -3 -IB cli\nero.py device connect -` and type the private address on the next line. For a saved console, use `py -3 -IB cli\nero.py device connect --profile living-room`. You can also use `NeroTools\cli\nero.py` after installation. This check does not sign in, press buttons, write files or start services.
 
-Read `status` and `ok` as the console discovery result only. `network: response` means a network reply, even a refused connection. `app.connect: accepted` is a socket, not a running game. Only `ftp.greeting: ready` confirms the FTP greeting. If the connection was accepted but the greeting timed out, check the existing FTP service before opening another. A missed reply does not diagnose a freeze or crash. Use a fresh PS5 screenshot to see the screen and app evidence to check the title.
+- `status` and `ok` describe discovery only. `network: response` means at least one network reply, even a refused connection.
+- Nero checks port 2121 first. If the greeting is missing or invalid, it tries 2120 within the same time limit. Only `ftp.greeting: ready` identifies a responding FTP service. Read `ftp.port` for the port and `ftp.other` for the other attempt, if any. If neither is ready, no service was selected.
+- `accepted` followed by a greeting timeout means something answered but did not finish the FTP greeting. Check the existing service before trying again. Do not assume the console froze or start a second copy.
+- `app.connect: accepted` means a socket opened. For a title check, look for a fresh picture and the correct running build. This command leaves `screen` and `title` unknown.
+
+**Check the upstream version (optional).** `py -3 -IB cli\nero.py device ftpsrv-version` contacts GitHub, not your console. `latest` is the stable release tag, not the installed version. If it is `null`, the lookup failed. You can still run the local checks. Nero does not download or start a server.
 
 ## See pictures from the running PC app
 

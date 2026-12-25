@@ -12,7 +12,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ("cli/nero.py", "host/projects.py", "templates/catalog.json", "adapters/presence.py", "host/devices.py",
-         "integration/lifecycle.py", "adapters/local_app.py", "adapters/title_export.py")
+         "integration/lifecycle.py", "adapters/local_app.py", "adapters/title_export.py",
+         "adapters/ps5/discovery.py", "adapters/ps5/versions.py")
 TEMPLATES = ("text", "graphics", "menu", "networking", "utility", "2d", "tests")
 HEX = re.compile(r"[0-9a-f]{64}")
 TIMEOUT = 300
@@ -151,7 +152,7 @@ def install(value, remove=False):
             raise Error(f"Changed installation file: {name}")
     for name in files:
         regular(folder / name).unlink()
-    for name in dirs:
+    for name in sorted(dirs, key=lambda item: len(item.parts), reverse=True):
         directory(folder / name).rmdir()
     folder.rmdir()
     return "Uninstalled PC host tools"
