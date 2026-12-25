@@ -1,0 +1,143 @@
+"""Directed, read-only service diagnostics. A socket never establishes UI health."""
+
+import argparse
+import json
+import re
+import socket
+import time
+from ipaddress import IPv4Address
+
+from adapters import presence
+from host import devices
+
+FTP_PORT = 2120
+APP_PORT = 9100
+
+
+def _valid(addr):
+    try:
+        ip = IPv4Address(addr)
+    except ValueError:
+        return False
+    return (
+        str(ip) == addr
+        and ip.packed[-1] not in (0, 255)
+        and any(ip in n for n in presence._PRIVATE)
+    )
+
+
+def _stop(end, cancel):
+    if cancel is not None and cancel.is_set():
+        return "cancelled"
+    if time.monotonic() >= end:
+        return "unobserved"
+    return None
+
+
+def _greeting(sock, end, cancel):
+    buf = b""
+    for index in range(32):
+        while b"\n" not in buf:
+            if len(buf) >= 512:
+                return "invalid"
+            if reason := _stop(end, cancel):
+                return reason
+            sock.settimeout(max(0.001, end - time.monotonic()))
+            block = sock.recv(512 - len(buf))
+            if not block:
+                return "eof"
+            buf += block
+        if reason := _stop(end, cancel):
+            return reason
+        line, _, buf = buf.partition(b"\n")
+        if len(line) > 511 or not re.fullmatch(rb"[^\r\n\x00]*\r", line):
+            return "invalid"
+        if line.startswith(b"220 "):
+            return "ready"
+        if index == 0 and not line.startswith(b"220-"):
+            return "invalid"
+    return "invalid"
+
+
+def _tcp(addr, port, deadline, cancel):
+    row = {"connect": "unobserved"}
+    if port == FTP_PORT:
+        row["greeting"] = "unobserved"
+    started = time.monotonic()
+    end = min(deadline, started + (4 if port == FTP_PORT else 2))
+    phase = "connect"
+    try:
+        if reason := _stop(end, cancel):
+            row[phase] = reason
+            return row
+        with socket.create_connection(
+            (addr, port), timeout=max(0.001, min(2, end - time.monotonic()))
+        ) as sock:
+            row.update(
+                connect="accepted",
+                connect_ms=round((time.monotonic() - started) * 1000),
+            )
+            if port != FTP_PORT:
+                return row
+            phase = "greeting"
+            row[phase] = _greeting(sock, end, cancel)
+    except ConnectionRefusedError:
+        row[phase] = "refused" if phase == "connect" else "error"
+    except TimeoutError:
+        row[phase] = "timeout"
+    except OSError:
+        row[phase] = "error"
+    finally:
+        row["total_ms"] = round((time.monotonic() - started) * 1000)
+    return row
+
+
+def ensure_ftp(addr, deadline, cancel, state=None):
+    """Readiness only. Do not start another service on ambiguous evidence."""
+    if not _valid(addr):
+        return "invalid_address"
+    row = _tcp(addr, FTP_PORT, deadline, cancel)
+    return row["greeting"] if row["connect"] == "accepted" else row["connect"]
+
+
+def services(addr, deadline, cancel=None):
+    if not _valid(addr):
+        return {"ok": False, "status": "invalid_address"}
+    reason = _stop(deadline, cancel)
+    status = (
+        reason
+        or presence.probe(
+            addr, timeout=max(0.001, min(2, deadline - time.monotonic()))
+        )["status"]
+    )
+    app = _tcp(addr, APP_PORT, deadline, cancel)
+    ftp = _tcp(addr, FTP_PORT, deadline, cancel)
+    seen = status in ("ready", "standby") or any(
+        r["connect"] in ("accepted", "refused") for r in (app, ftp)
+    )
+    return {
+        "ok": status in ("ready", "standby"),
+        "status": status,
+        "network": "response" if seen else "unknown",
+        "app": app,
+        "ftp": ftp,
+        "screen": "unknown",
+        "title": "unknown",
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Read-only status, not a crash test")
+    parser.add_argument("--profile")
+    parser.add_argument("address", nargs="?", choices=["-"])
+    args = parser.parse_args(argv)
+    if args.profile and args.address:
+        parser.error("use one target only")
+    args.action = "status"
+    reply = devices.check(args, lambda addr: services(addr, time.monotonic() + 8))
+    print(json.dumps(reply, separators=(",", ":")))
+    return 0 if reply["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
