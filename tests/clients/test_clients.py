@@ -28,8 +28,10 @@ async def exercise(session):
             if (result.is_error or record.get('ok') is not True or record.get('paired') is not False
                     or record.get('capabilities') != [] or record.get('input_scope') != 'paired_app'):
                 raise ValueError('Standalone service must not claim a device')
-        elif not result.is_error or record.get('error') != 'unpaired' or record.get('ok') is not False:
-            raise ValueError('Standalone action did not fail closed')
+        elif (not result.is_error or record.get('ok') is not False
+              or record.get('error') != 'disconnected' or record.get('reason') != 'no_adapter'
+              or record.get('connection_scope') != 'this_server'):
+            raise ValueError('Standalone action did not identify the missing local adapter')
         output[name] = record
     return output
 

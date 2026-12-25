@@ -162,10 +162,29 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(result['isError'])
         self.assertEqual(json.loads(result['content'][0]['text']), core.error('unsupported'))
 
-    def test_pairing_and_validation(self):
+    def test_no_adapter_is_not_a_pairing_result(self):
+        missing = dict(core.error('disconnected'), reason='no_adapter',
+                       connection_scope='this_server')
+        app = LocalAdapter()
         for operation in core.CAPS:
             args = {'button': 'cross'} if operation == 'input' else {}
-            self.assertEqual(send(operation, **args), core.error('unpaired'))
+            with self.subTest(operation=operation):
+                self.assertEqual(send(operation, **args), missing)
+                self.assertFalse(send('doctor')['adapter_bound'])
+                app.paired = False
+                core.bind(app)
+                self.assertTrue(send('doctor')['adapter_bound'])
+                self.assertEqual(send(operation, **args), core.error('unpaired'))
+                self.assertEqual(app.calls, [])
+                core.disconnect()
+        self.assertEqual(send('input'), core.error('invalid'))
+        app.paired = True
+        core.bind(app)
+        self.assertTrue(send('status')['ok'])
+        core.disconnect()
+        self.assertEqual(send('status'), missing)
+
+    def test_pairing_and_validation(self):
         app = LocalAdapter()
         core.bind(app)
         for op, args in [('status', {'version': True}), ('status', {'timeout_ms': 3001}),
