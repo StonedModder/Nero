@@ -17,15 +17,17 @@ import display
 BUILD = '746573742d676c31'
 
 
-def synthetic(width=960, frame=1, corrupt=False, dim=False):
+def synthetic(width=960, frame=1, corrupt=False, dim=False, blank=False):
     # Independent source: encode using whole-cell rectangles, not center samples.
     height = width * 9 // 16
     scale = width // 480
     pic = bytearray(bytes([10]) * (width * height * 3))
-    # Scale the ten logical test rows with the source. Ten physical rows
-    # alone occupy under 1% of a 4K frame and correctly fail the noise test.
-    band = width * 30 * scale
-    pic[:band] = bytes([250]) * band
+    if not blank:
+        # Bright rectangle on a dark field, well away from the stripe.
+        for y in range(height // 4, height // 2):
+            start = (y * width + width // 4) * 3
+            length = width // 2 * 3
+            pic[start:start + length] = bytes([250]) * length
     tag = b'N1' + bytes.fromhex(BUILD) + frame.to_bytes(4, 'big')
     tag += binascii.crc_hqx(tag, 65535).to_bytes(2, 'big')
     for i, val in enumerate(tag):
@@ -60,16 +62,13 @@ class Display(unittest.TestCase):
                 display.read_tag(synthetic(), 960, 540, wrong)
 
     def test_blank_except_stripe(self):
-        pic = synthetic()
-        pic[:960 * 60] = bytes([10]) * (960 * 60)
+        pic = synthetic(blank=True)
         with self.assertRaisesRegex(ValueError, 'Blank'):
             display.read_tag(pic, 960, 540, BUILD)
 
     def test_noisy_blank(self):
         for width in (960, 1920):
-            pic = synthetic(width)
-            band = width * 30 * (width // 480)
-            pic[:band] = bytes([10]) * band
+            pic = synthetic(width, blank=True)
             pic[0] = 255  # Single outlier reported in QA.
             with self.assertRaisesRegex(ValueError, 'Blank'):
                 display.read_tag(pic, width, width * 9 // 16, BUILD)
@@ -79,10 +78,34 @@ class Display(unittest.TestCase):
 
     def test_4k_ten_bright_lines_are_not_a_picture(self):
         width = 3840
-        pic = synthetic(width)
-        pic[width * 30:width * 240] = bytes([10]) * (width * 210)
+        pic = synthetic(width, blank=True)
+        pic[:width * 30] = bytes([250]) * (width * 30)
         with self.assertRaisesRegex(ValueError, 'Blank'):
             display.read_tag(pic, width, 2160, BUILD)
+
+    def test_sparse_lines_on_the_old_sampling_grid(self):
+        width = 3840
+        pic = synthetic(width, blank=True)
+        for y in (7, 22):
+            pic[y * width * 3:(y + 1) * width * 3] = bytes([255]) * (width * 3)
+        with self.assertRaisesRegex(ValueError, 'Blank'):
+            display.read_tag(pic, width, 2160, BUILD)
+
+    def test_stripes_and_points_are_not_a_scene(self):
+        for width in (960, 1920, 3840):
+            height = width * 9 // 16
+            pic = synthetic(width, blank=True)
+            for y in range(0, height * 9 // 10, 21):
+                pic[y * width * 3:(y + 1) * width * 3] = bytes([250]) * (width * 3)
+            with self.assertRaisesRegex(ValueError, 'Blank'):
+                display.read_tag(pic, width, height, BUILD)
+            pic = synthetic(width, blank=True)
+            for y in range(128):
+                for x in range(160):
+                    off = 3 * (((2*y+1) * 9 * height // 2560) * width + (2*x+1) * width // 320)
+                    pic[off:off+3] = bytes([255]) * 3
+            with self.assertRaisesRegex(ValueError, 'Blank'):
+                display.read_tag(pic, width, height, BUILD)
 
     def test_malformed_files(self):
         with tempfile.TemporaryDirectory() as folder:

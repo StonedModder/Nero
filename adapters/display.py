@@ -11,6 +11,27 @@ MAX_BYTES = 3840 * 2160 * 3 + 128
 PPM = re.compile(rb"P6\s+([1-9][0-9]{2,3})\s+([1-9][0-9]{2,3})\s+255(?:\r\n|\n| )")
 
 
+def _check_content(rgb, width, height):
+    # The game and menus contain a two-dimensional picture. Compute 12x12
+    # area averages across the entire upper 90%, excluding the ID stripe.
+    # No point sampling: narrow bright lines must not alias into large tiles.
+    grid = []
+    stride = width * 3
+    for y in range(12):
+        first = height * 9 * y // 120
+        last = height * 9 * (y + 1) // 120
+        band = []
+        for x in range(12):
+            left = (width * x // 12) * 3
+            right = (width * (x + 1) // 12) * 3
+            total = sum(sum(rgb[i + left:i + right]) for i in range(first * stride, last * stride, stride))
+            band.append(total // ((last - first) * (right - left)))
+        grid.append(band)
+    for lines in (grid, zip(*grid)):
+        if sum(max(line) - min(line) >= 22 for line in lines) < 3:
+            raise ValueError('Blank picture. Check the video source.')
+
+
 def read_tag(rgb, width, height, expected_build):
     """Read a full, unbordered RGB24 picture, never a console identity."""
     if not isinstance(expected_build, str) or not re.fullmatch('[0-9a-f]{16}', expected_build):
@@ -19,20 +40,7 @@ def read_tag(rgb, width, height, expected_build):
             or width * 9 != height * 16 or not isinstance(rgb, (bytes, bytearray))
             or len(rgb) != width * height * 3):
         raise ValueError('Use an uncropped 16:9 RGB picture, 960x540 to 3840x2160.')
-    # Check image contrast independently of the stripe in the bottom margin.
-    # Compare the 1st and 99th luminance percentiles on a fixed grid. An
-    # isolated bright pixel or damaged scanline must not rescue a blank feed.
-    luminance = []
-    columns = [(2 * x + 1) * width // 320 for x in range(160)]
-    for row in range(128):
-        y = (2 * row + 1) * 9 * height // 2560
-        for x in columns:
-            off = 3 * (y * width + x)
-            luminance.append((rgb[off] + 2 * rgb[off + 1] + rgb[off + 2]) // 4)
-    luminance.sort()
-    trim = len(luminance) // 100
-    if luminance[-1 - trim] - luminance[trim] < 22:
-        raise ValueError('Blank picture. Check the video source.')
+    _check_content(rgb, width, height)
     packet = bytearray(16)
     for bit in range(128):
         # Centers of 3x3 logical cells in the original 480x270 canvas.
