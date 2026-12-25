@@ -96,6 +96,7 @@ static void save_background(Nero *a)
 
 void nero_release_all(Nero *a)
 {
+    a->pad = (NeroPad){0};
     a->input_active = 0;
     a->idle_ms = 0;
 }
@@ -268,6 +269,45 @@ void nero_action(Nero *a, const char *s)
     else if (count != a->counter) cue(&a->events, NERO_CONFIRM);
     else if (a->selected != selected || layout != a->layout || x != a->hero_x || y != a->hero_y)
         cue(&a->events, NERO_NAVIGATE);
+}
+
+/* One navigation edge for Star Trail; the full gesture stays available
+ * to application code, including chords not bound to a demo action. */
+static const char *pad_edge(const Nero *a, NeroPad p)
+{
+    unsigned b = p.buttons;
+    if (b & NP_CIRCLE) return "circle";
+    if (b & NP_TRIANGLE) return "triangle";
+    if ((b & NP_OPTIONS) && (a->scene == NERO_PLAY || a->scene == NERO_PAUSE)) return "circle";
+    if (b & NP_CROSS) return "cross";
+    if (b & NP_UP) return "up";
+    if (b & NP_DOWN) return "down";
+    if (b & NP_LEFT) return "left";
+    if (b & NP_RIGHT) return "right";
+    if ((b & NP_L1) || p.l2 >= 128) return "left";
+    if ((b & NP_R1) || p.r2 >= 128) return "right";
+    int x = (p.lx <= -40 || p.lx >= 40) ? p.lx : p.rx;
+    int y = (p.ly <= -40 || p.ly >= 40) ? p.ly : p.ry;
+    if ((y < 0 ? -y : y) > (x < 0 ? -x : x) && (y <= -40 || y >= 40))
+        return y < 0 ? "up" : "down";
+    if (x <= -40 || x >= 40) return x < 0 ? "left" : "right";
+    return NULL;
+}
+
+int nero_pad_begin(Nero *a, NeroPad p)
+{
+    if (!a || a->pad.hold_ms || !p.hold_ms || p.hold_ms > 2000 ||
+        p.lx < -100 || p.lx > 100 || p.ly < -100 || p.ly > 100 ||
+        p.rx < -100 || p.rx > 100 || p.ry < -100 || p.ry > 100 ||
+        ((p.buttons & NP_UP) && (p.buttons & NP_DOWN)) ||
+        ((p.buttons & NP_LEFT) && (p.buttons & NP_RIGHT)) ||
+        !(p.buttons || p.lx || p.ly || p.rx || p.ry || p.l2 || p.r2)) return 0;
+    const char *edge = pad_edge(a, p);
+    if (edge) nero_action(a, edge);
+    a->pad = p;
+    a->input_active = 1;
+    a->idle_ms = 0;
+    return 1;
 }
 
 /* Five octal rows per glyph, three bits per row. */

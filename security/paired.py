@@ -19,6 +19,7 @@ import re
 import stat
 import uuid
 
+from integration.pad import Pad
 from integration.session import BUTTONS, Identity, decode, tag, verify_build
 
 APP = 'Nero.StarTrail'
@@ -85,6 +86,7 @@ class _Lease:
         self.identity = None
         self.last = None
         self.consumed = None
+        self.supports_pad = False
         self.owner = json.dumps(dict(owner='nero', started_ns=time_ns(), pid=os.getpid(),
                                      token=uuid.uuid4().hex)).encode('ascii')
         with self.lock.open('xb') as stream:
@@ -160,6 +162,7 @@ class _Lease:
             self.identity = identity
             return identity
         result = self.call(open_checked, deadline, self.cancel)
+        self.supports_pad = type(self.driver) is _PipeFacility and 'pad' in pair.permissions
         self.report.record('opened')
         return result
 
@@ -195,13 +198,23 @@ class _Lease:
     def tap(self, identity, frame_id, button, deadline, cancel):
         if type(button) is not str or button not in BUTTONS or type(frame_id) is not int or frame_id < 1:
             raise ValueError('Bad app input')
+        self._send(identity, frame_id, deadline, cancel,
+                   lambda end, stop: self.driver.tap(identity, frame_id, button, end, stop))
+
+    def pad(self, identity, gesture, deadline, cancel):
+        if not self.supports_pad or type(gesture) is not Pad:
+            raise PermissionError('No gesture capability')
+        self._send(identity, gesture.frame_id, deadline, cancel,
+                   lambda end, stop: self.driver.pad(identity, gesture, end, stop))
+
+    def _send(self, identity, frame_id, deadline, cancel, send):
         def act(end, stop):
             if (not self.last or self.last[2] != frame_id or
                     not -250 <= time_ns() // 1_000_000 - self.last[1] <= 2000 or
                     getattr(self, 'consumed', None) == frame_id):
                 raise PermissionError
             self.consumed = frame_id
-            ack = self.driver.tap(identity, frame_id, button, end, stop)
+            ack = send(end, stop)
             if ack is not None and ack is not True:
                 raise Unavailable
         return self._focused(identity, deadline, cancel, act)
@@ -304,6 +317,11 @@ class _PipeFacility:
             raise Unavailable('No app stream')
         return self.channel.tap(identity, frame_id, button, deadline, cancel)
 
+    def pad(self, identity, gesture, deadline, cancel):
+        if self.channel is None:
+            raise Unavailable('No app stream')
+        return self.channel.pad(identity, gesture, deadline, cancel)
+
     def release(self, app, deadline, cancel):
         try:
             if self.channel is not None:
@@ -333,7 +351,8 @@ class Launcher:
                 raise Unavailable('Missing approved development facility')
         if (type(pair) is not Pair or type(pair.device) is not str or
                 not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', pair.device) or pair.app != APP or
-                type(pair.permissions) is not frozenset or pair.permissions != Required):
+                type(pair.permissions) is not frozenset or
+                (pair.permissions != Required and not (pipes and pair.permissions == Required | {'pad'}))):
             raise PermissionError('A local app pairing is required')
         _validate(builds, True)
         _validate(lock.parent, True)

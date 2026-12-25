@@ -11,6 +11,7 @@ import stat
 import threading
 import time
 
+from integration.pad import Pad
 from integration.session import BUTTONS, Identity, SIZE, decode, tag, unique
 
 
@@ -120,18 +121,22 @@ class _PipeChannel:
         return self.raw
 
     def tap(self, identity, frame_id, button, deadline, cancel):
+        if type(button) is not str or button not in BUTTONS or type(frame_id) is not int:
+            raise ValueError("Bad button or frame")
+        message = f"TAP {self.identity.session} {frame_id} {button}\n".encode("ascii")
+        self._send(identity, frame_id, message, deadline, cancel)
+
+    def pad(self, identity, gesture, deadline, cancel):
+        if type(gesture) is not Pad:
+            raise ValueError("Bad gesture")
+        self._send(identity, gesture.frame_id, gesture.wire(self.identity.session), deadline, cancel)
+
+    def _send(self, identity, frame_id, message, deadline, cancel):
         if not self.active(identity, deadline, cancel):
             raise ConnectionError
-        if (
-            self._pending
-            or not self.last
-            or frame_id != self.last.frame.frame_id
-            or type(button) is not str
-            or button not in BUTTONS
-        ):
-            raise ValueError("One tap per picture")
+        if self._pending or not self.last or frame_id != self.last.frame.frame_id:
+            raise ValueError("One action per picture")
         self.last = None
-        message = f"TAP {identity.session} {frame_id} {button}\n".encode("ascii")
         self._cache(self._exchange(message, deadline, cancel), frame_id)
 
     def close(self):
@@ -145,5 +150,7 @@ class _PipeChannel:
 
 
 class HostChannel(_PipeChannel):
+    supports_pad = True
+
     def __init__(self, process, build, artifact):
         super().__init__(process, build, artifact, "host", time.monotonic() + 10, threading.Event())
