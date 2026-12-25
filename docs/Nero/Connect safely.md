@@ -27,6 +27,8 @@ For a console run, Nero needs a connected service that can start the paired app.
 - Console app commands can load a helper or close an app. Save progress before a planned stop. A title ID is not permission to control an app.
 - Use a trusted, isolated development network. The demo’s app connection uses a private token, not encryption. Keep tokens, local profiles, log files and screenshots out of shared folders. Never forward these services to the Internet.
 
+For app gestures, Nero uses one fresh picture per action. If the app detects that the connection closed during a held input, it releases that input on its next check. Reconnect and request a new picture before sending another action. This is not a system controller disconnect.
+
 If a controller assignment prompt appears, stop sending inputs. Resolve it locally and check a new picture before continuing. Never disconnect someone else’s controller. A missing picture is not a reason to restart a console.
 
 ---

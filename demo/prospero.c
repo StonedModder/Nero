@@ -436,22 +436,14 @@ static int net_token_ok(const char *given, size_t length)
 
 static void net_info(Uint32 now)
 {
-    char body[900], clean[sizeof app.settings];
-    size_t n = strlen(app.settings);
-    if (n >= sizeof clean) n = sizeof clean - 1;
-    for (size_t i = 0; i < n; ++i) {
-        unsigned char c = (unsigned char)app.settings[i];
-        clean[i] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                    c == '/' || c == '.' || c == '_' || c == '-') ? (char)c : '?';
-    }
-    clean[n] = 0;
+    char body[900];
     snprintf(body, sizeof body,
         "{\"ok\":true,\"version\":1,\"build\":\"%s\",\"session\":\"%s\",\"scene\":\"%s\","
         "\"frame\":%u,\"beat\":%u,\"fps\":%u,\"counter\":%u,\"background\":%u,\"stars\":%u,"
         "\"input\":%d,\"save_failed\":%d,\"settings\":\"%s\",\"port\":%u,\"uptime_ms\":%u}\n",
         NERO_BUILD, channel.session, nero_scene(&app), (unsigned)app.frame_id,
         (unsigned)app.heartbeat, (unsigned)app.fps, (unsigned)app.counter, app.background,
-        app.stars, app.input_active, app.save_failed, clean, (unsigned)NERO_NET_PORT, (unsigned)now);
+        app.stars, app.input_active, app.save_failed, app.settings[0] ? "configured" : "unset", (unsigned)NERO_NET_PORT, (unsigned)now);
     net_reply(body);
 }
 
@@ -488,6 +480,7 @@ static void net_tap(const char *args, Uint32 now)
     }
     for (size_t i = 0; i < sizeof net_buttons / sizeof net_buttons[0]; ++i) {
         if (!strcmp(key, net_buttons[i])) {
+            net.frame = 0;
             nero_action(&app, key);
             nero_release_all(&app);
             event_log("tap_released");
@@ -527,6 +520,7 @@ static void net_pad(const char *args, Uint32 now)
         data[6], data[7], (uint16_t)(data[8] * 256u + data[9])
     };
     if (!nero_pad_begin(&app, state)) { net_reply("{\"ok\":false,\"error\":\"invalid\"}\n"); return; }
+    net.frame = 0;
     net.pressed = now;
     net.hold_ms = state.hold_ms;
 }
@@ -613,6 +607,11 @@ static void net_service(Uint32 now)
         return;
     }
     if (net.hold_ms) {
+        /* One command per nonblocking connection. EOF, an extra byte or a
+         * permanent read error cancels the gesture before the next frame. */
+        unsigned char byte;
+        ssize_t peer = recv(net.fd, &byte, 1, MSG_PEEK);
+        if (peer >= 0 || !pending_io()) { net_reset_connection(); return; }
         if (now - net.pressed >= net.hold_ms) {
             nero_release_all(&app);
             net.hold_ms = 0;
@@ -624,11 +623,10 @@ static void net_service(Uint32 now)
     if (net.out_len) { net_flush(now); return; }
     if (net.want) return;
     if (net.used >= sizeof net.line) { net_reset_connection(); return; }
-    if (net.used && now - net.started > 2000u) { net_reset_connection(); return; }
+    if (now - net.started > 2000u) { net_reset_connection(); return; }
     if (net.built && now - net.built > 2000u) { net_reset_connection(); return; }
     ssize_t n = read(net.fd, net.line + net.used, sizeof net.line - net.used);
     if (n > 0) {
-        if (!net.used) net.started = now;
         net.used += (size_t)n;
         char *newline = memchr(net.line, '\n', net.used);
         if (!newline) {

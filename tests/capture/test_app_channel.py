@@ -1,5 +1,10 @@
 """Offline checks for the app-only channel. No outside connections."""
+import shlex
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 from adapters.frames import Frame
@@ -54,3 +59,58 @@ class AppChannelTests(unittest.TestCase):
         self.assertEqual(report["cells"][0]["x"], 16)
         with self.assertRaises(ValueError):
             frames.changed_region(first, second, cell=0)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux SDL socket fixture")
+    def test_release_on_peer_close(self):
+        root = Path(__file__).resolve().parents[2]
+        harness = r"""
+#define NERO_NET 1
+#define main demo_main
+#include "demo/prospero.c"
+#undef main
+#include <assert.h>
+
+static int begin(void) {
+    int ends[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0);
+    net.fd = ends[0];
+    assert(fcntl(net.fd, F_SETFL, O_NONBLOCK) == 0);
+    net.taken = 100;
+    net.frame = 19;
+    net_pad("0123456789abcdef 00000013 ff0f00c864637fff07d0", 100);
+    assert(net.hold_ms == 2000 && app.pad.hold_ms && app.input_active);
+    return ends[1];
+}
+
+int main(void) {
+    nero_init(&app, NULL);
+    strcpy(channel.session, "0123456789abcdef");
+    int peer = begin();
+    net_service(101);
+    assert(app.input_active && net.hold_ms);
+    close(peer);
+    net_service(102);
+    assert(!app.input_active && !app.pad.hold_ms && !net.hold_ms && net.fd < 0);
+    assert(!net.frame);
+    peer = begin();
+    net_service(2100);
+    assert(!app.input_active && !net.hold_ms && net.want && !net.frame);
+    close(peer);
+    net_reset_connection();
+    net.frame = 20;
+    net.taken = 3000;
+    net_tap("0123456789abcdef 20 up", 3001);
+    assert(net.want && !net.frame);
+    return 0;
+}
+"""
+        flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "sdl2"], text=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "app-release"
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", root,
+                 '-DNERO_BUILD="0123456789abcdef"', root / "native/nero.c",
+                 "-x", "c", "-", "-o", exe, *shlex.split(flags)],
+                input=harness, text=True, cwd=tmp, check=True, timeout=60,
+            )
+            subprocess.run([exe], check=True, cwd=tmp, timeout=10)
