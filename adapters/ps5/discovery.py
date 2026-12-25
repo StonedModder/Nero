@@ -34,6 +34,31 @@ def _stop(end, cancel):
     return None
 
 
+def _greeting(sock, end, cancel):
+    buf = b""
+    for index in range(32):
+        while b"\n" not in buf:
+            if len(buf) >= 512:
+                return "invalid"
+            if reason := _stop(end, cancel):
+                return reason
+            sock.settimeout(max(0.001, end - time.monotonic()))
+            block = sock.recv(512 - len(buf))
+            if not block:
+                return "eof"
+            buf += block
+        if reason := _stop(end, cancel):
+            return reason
+        line, _, buf = buf.partition(b"\n")
+        if len(line) > 511 or not re.fullmatch(rb"[^\r\n\x00]*\r", line):
+            return "invalid"
+        if line.startswith(b"220 "):
+            return "ready"
+        if index == 0 and not line.startswith(b"220-"):
+            return "invalid"
+    return "invalid"
+
+
 def _tcp(addr, port, deadline, cancel):
     row = {"connect": "unobserved"}
     if port == FTP_PORT:
@@ -55,26 +80,7 @@ def _tcp(addr, port, deadline, cancel):
             if port != FTP_PORT:
                 return row
             phase = "greeting"
-            buf = bytearray()
-            while b"\n" not in buf and len(buf) < 512:
-                if reason := _stop(end, cancel):
-                    row[phase] = reason
-                    return row
-                sock.settimeout(max(0.001, end - time.monotonic()))
-                block = sock.recv(512 - len(buf))
-                if not block:
-                    row[phase] = "eof"
-                    return row
-                buf.extend(block)
-            line = bytes(buf).partition(b"\n")[0]
-            if reason := _stop(end, cancel):
-                row[phase] = reason
-            else:
-                row[phase] = (
-                    "ready"
-                    if b"\n" in buf and re.fullmatch(rb"220 [^\r\n\x00]*\r", line)
-                    else "invalid"
-                )
+            row[phase] = _greeting(sock, end, cancel)
     except ConnectionRefusedError:
         row[phase] = "refused" if phase == "connect" else "error"
     except TimeoutError:

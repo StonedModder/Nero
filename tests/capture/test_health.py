@@ -58,6 +58,11 @@ class Health(unittest.TestCase):
     def test_banner_and_request_first(self):
         for chunks, want in [
             ([b"22", b"0 Ready\r\n"], "ready"),
+            ([b"220-Welcome\r\n220 Ready\r\n"], "ready"),
+            ([b"220-Welcome\r\nhello\r", b"\n220 ", b"OK\r\n"], "ready"),
+            ([b"220-Welcome\r\n", b""], "eof"),
+            ([b"220-Welcome\r\n", TimeoutError()], "timeout"),
+            ([b"220 " + b"a" * 508], "invalid"),
             ([b"220 Broken\n"], "invalid"),
             ([b"421 Busy\r\n"], "invalid"),
             ([b""], "eof"),
