@@ -30,6 +30,9 @@ class Wire(unittest.TestCase):
             (b"421 Busy\r\n", False),
             (b"", False),
             (b"220-later\r\n", False),
+            (b"220-Welcome\r\n220-Version: v0.23\r\n220 Service is ready\r\n", True),
+            (b"220-Welcome\r\n220 Version: v0.23\r\n", True),
+            (b"220-Welcome\r\n421 Busy\r\n", False),
         ]:
             sock = Mock()
             sock.recv.return_value = reply

@@ -277,8 +277,16 @@ def answering(address, port, deadline, cancel, *, cap=1.5) -> bool:
     except OSError:
         return False
     try:
-        line, _ = recv_line(sock, clock, limit=512, cap=cap)
-        return line.startswith(b"220 ") and line.endswith(b"\r")
+        pending = b""
+        for index in range(32):
+            line, pending = recv_line(sock, clock, limit=512, cap=cap, first=pending)
+            if not re.fullmatch(rb"[^\r\n\x00]*\r", line):
+                return False
+            if line.startswith(b"220 "):
+                return True
+            if index == 0 and not line.startswith(b"220-"):
+                return False
+        return False
     except (OSError, lifecycle.Failure):
         return False
     finally:
