@@ -116,6 +116,11 @@ def main(argv=None):
     target.add_argument("address", metavar="ADDRESS", nargs="?",
                         help="local IPv4 address or - for stdin; omit for one saved console")
     target.add_argument("--profile", help="select one saved console by name")
+    connect = commands.add_parser("connect", help="check discovery, app socket and FTP greetings")
+    selection = connect.add_mutually_exclusive_group()
+    selection.add_argument("address", choices=["-"], nargs="?", help="- for stdin, omit for saved console")
+    selection.add_argument("--profile", help="select a saved console by name")
+    commands.add_parser("ftpsrv-version", help="ask GitHub for the latest stable release tag only")
     add = commands.add_parser("add", help="check and save a local address without pairing",
                               description="Check one PS5 before saving its local address. Does not pair.")
     add.add_argument("profile", metavar="NAME", help="short name such as living-room")
@@ -169,6 +174,19 @@ def main(argv=None):
                 if not demo.is_file():
                     raise projects.Error("Run the PC walkthrough from the full source preview in Ubuntu.")
                 result = bundled(demo).run(args.evidence)
+            case "device" if args.action == "ftpsrv-version":
+                tag = bundled(ROOT / "adapters/ps5/versions.py").latest()
+                print(json.dumps({"ok": bool(tag), "latest": tag}, separators=(",", ":")))
+                return 0 if tag else 1
+            case "device" if args.action == "connect":
+                sys.path.insert(0, str(ROOT))
+                try:
+                    discovery = bundled(ROOT / "adapters/ps5/discovery.py")
+                    if args.profile is not None:
+                        return discovery.main(["--profile", args.profile])
+                    return discovery.main(["-"] if args.address else [])
+                finally:
+                    sys.path.pop(0)
             case "device":
                 adapter = ROOT / "adapters/presence.py"
                 if not adapter.is_file():

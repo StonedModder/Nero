@@ -10,7 +10,7 @@ from ipaddress import IPv4Address
 from adapters import presence
 from host import devices
 
-FTP_PORT = 2120
+FTP_PORTS = (2121, 2120)
 APP_PORT = 9100
 
 
@@ -61,10 +61,10 @@ def _greeting(sock, end, cancel):
 
 def _tcp(addr, port, deadline, cancel):
     row = {"connect": "unobserved"}
-    if port == FTP_PORT:
+    if port in FTP_PORTS:
         row["greeting"] = "unobserved"
     started = time.monotonic()
-    end = min(deadline, started + (4 if port == FTP_PORT else 2))
+    end = min(deadline, started + (4 if port in FTP_PORTS else 2))
     phase = "connect"
     try:
         if reason := _stop(end, cancel):
@@ -77,7 +77,7 @@ def _tcp(addr, port, deadline, cancel):
                 connect="accepted",
                 connect_ms=round((time.monotonic() - started) * 1000),
             )
-            if port != FTP_PORT:
+            if port not in FTP_PORTS:
                 return row
             phase = "greeting"
             row[phase] = _greeting(sock, end, cancel)
@@ -92,11 +92,44 @@ def _tcp(addr, port, deadline, cancel):
     return row
 
 
+def select_ftp(addr, deadline, cancel=None):
+    """Stop at a complete greeting. If neither replies, retain both observations."""
+    if not _valid(addr):
+        return {"connect": "invalid_address", "greeting": "unobserved"}
+    attempts = []
+    for port in FTP_PORTS:
+        if attempts and _stop(deadline, cancel):
+            break
+        # Reserve time for the fallback even when the first server is silent.
+        end = min(deadline, time.monotonic() + 2) if not attempts else deadline
+        row = _tcp(addr, port, end, cancel)
+        row["port"] = port
+        attempts.append(row)
+        if row["greeting"] == "ready":
+            break
+    if len(attempts) == 1:
+        return attempts[0]
+
+    def evidence(row):
+        return (
+            row["greeting"] == "ready",
+            row["connect"] == "accepted",
+            row["connect"] == "refused",
+        )
+
+    first, second = attempts
+    if evidence(first) > evidence(second):
+        return dict(first, other=second)
+    return dict(second, other=first)
+
+
 def ensure_ftp(addr, deadline, cancel, state=None):
     """Readiness only. Do not start another service on ambiguous evidence."""
     if not _valid(addr):
         return "invalid_address"
-    row = _tcp(addr, FTP_PORT, deadline, cancel)
+    row = select_ftp(addr, deadline, cancel)
+    if cancel is not None and cancel.is_set():
+        return "cancelled"
     return row["greeting"] if row["connect"] == "accepted" else row["connect"]
 
 
@@ -111,9 +144,10 @@ def services(addr, deadline, cancel=None):
         )["status"]
     )
     app = _tcp(addr, APP_PORT, deadline, cancel)
-    ftp = _tcp(addr, FTP_PORT, deadline, cancel)
+    ftp = select_ftp(addr, deadline, cancel)
     seen = status in ("ready", "standby") or any(
-        r["connect"] in ("accepted", "refused") for r in (app, ftp)
+        r["connect"] in ("accepted", "refused")
+        for r in (app, ftp, ftp.get("other", ftp))
     )
     return {
         "ok": status in ("ready", "standby"),
@@ -134,7 +168,7 @@ def main(argv=None):
     if args.profile and args.address:
         parser.error("use one target only")
     args.action = "status"
-    reply = devices.check(args, lambda addr: services(addr, time.monotonic() + 8))
+    reply = devices.check(args, lambda addr: services(addr, time.monotonic() + 10))
     print(json.dumps(reply, separators=(",", ":")))
     return 0 if reply["ok"] else 1
 

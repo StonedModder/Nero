@@ -18,6 +18,10 @@ adapters/display.py
 adapters/frames.py
 adapters/local_app.py
 adapters/presence.py
+adapters/ps5/discovery.py
+adapters/ps5/versions.py
+adapters/ps5/screenshot.py
+adapters/ps5/transport.py
 adapters/title_export.py
 cli/nero.py
 contracts/v1.json
@@ -25,6 +29,7 @@ demo/build_prospero.py
 demo/main.c
 demo/prospero.c
 docs/ARCHITECTURE.md
+docs/assets/nero.png
 docs/CLIENTS.md
 docs/Nero/App pictures.md
 docs/Nero/Change something.md
@@ -70,6 +75,8 @@ tests/capture/test_capture.py
 tests/capture/test_display.py
 tests/capture/test_video_pair.py
 tests/capture/test_presence.py
+tests/capture/test_health.py
+tests/capture/test_screenshot.py
 tests/clients/compare.py
 tests/clients/test_clients.py
 tests/host/test_projects.py

@@ -29,3 +29,24 @@ node_modules/
 /worktrees/
 /progress/
 /Nero-Hermes.md
+
+# Development outputs, local profiles and editor state
+*.nero
+*.token
+*.prx
+*.sprx
+*.ppm
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.coverage
+/cache/
+/private/
+/logs/
+/NeroTools/
+/counter-check*/
+/button-check*/

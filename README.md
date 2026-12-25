@@ -1,54 +1,79 @@
-# Nero · private development preview
+![Nero — Visual tools for PS5 homebrew](docs/assets/nero.png)
 
-Build a small C project on Windows. Follow **Star Trail** on your PC as Nero reads each picture, presses one button and checks the next picture. The game draws its own images. No camera, capture card or cloud service is required.
+# Nero
 
-**[Open the offline guide](docs/Nero/Start%20Here.md)** · [Check the first app](docs/Nero/Make%20your%20first%20app.md) · [Fix a counter](docs/Nero/Find%20and%20fix%20a%20problem.md)
+Nero helps you test a native homebrew app by checking what it **draws** after each input. Its sample game, **Star Trail**, can report the correct score internally while showing the wrong number on screen. The included walkthrough catches that mistake in the rendered picture.
 
-## See the debugging loop
+[Start here](docs/Nero/Start%20Here.md) · [Build a menu](docs/Nero/Make%20your%20first%20app.md) · [Check a connection](docs/Nero/Check%20a%20connection.md) · [Test a game](docs/Nero/Test%20a%20game.md)
 
-From the extracted source folder in Ubuntu or WSL, with Python 3.12+, a C compiler, `pkg-config` and SDL2 development files:
+> **Private development preview.** Run the full visual example on your PC. PS5 support includes directed connection checks and inspection of exported screenshots. Console deployment, verified launch and player-one control are not available in this preview.
+
+## See a bug and its fix
+
+Use Ubuntu or WSL with Python 3.12+, a C compiler, `pkg-config` and the SDL2 development headers. On WSL, keep the checkout in your Linux home directory. From the repository root:
 
 ```sh
 python3 -IB cli/nero.py run --host-demo --evidence ../counter-check
 ```
 
-Open `../counter-check/report.json`. Compare `before/screenshots/menu-006-cross.png` with the same picture under `after`. The disposable example first draws 2 for a count of 1, then restores the display code, recompiles and verifies 1. The second run also checks both Star Trail maps. This is an offscreen PC test, not an automatic repair of arbitrary code or a PS5 session. Use a new output name for each run.
+Nero builds a disposable copy, draws **2** for a count of **1**, catches the mismatch, restores the display code and rebuilds. The second run checks both Star Trail maps. No console, capture card or cloud account is needed.
 
-## Try it
+Open `../counter-check/report.json` and compare `before/screenshots/menu-006-cross.png` with its counterpart under `after/`. Use a new output directory for each run. [Walk through the counter test](docs/Nero/Find%20and%20fix%20a%20problem.md).
 
-In PowerShell, from the extracted source folder with Python 3.12+ and Zig:
+## Start a Windows project
+
+With Python 3.12+ and Zig on your PATH, open PowerShell in the source folder:
 
 ```powershell
-py -3 cli/nero.py install NeroTools
-py -3 NeroTools/cli/nero.py setup
-py -3 NeroTools/cli/nero.py doctor
-py -3 NeroTools/cli/nero.py init first-menu --template menu
+py -3 -IB cli/nero.py install NeroTools
+py -3 -IB NeroTools/cli/nero.py setup
+py -3 -IB NeroTools/cli/nero.py doctor
+py -3 -IB NeroTools/cli/nero.py init first-menu --template menu
 cd first-menu
-py -3 ../NeroTools/cli/nero.py build
-py -3 ../NeroTools/cli/nero.py test
+py -3 -IB ../NeroTools/cli/nero.py build
+py -3 -IB ../NeroTools/cli/nero.py test
 cd ..
 ```
 
-This checks a PC project, not a PS5 deployment. For the separate graphical demo in Ubuntu with Python 3.12, a C compiler, pkg-config and SDL2 development files:
-
-```sh
-python3 -I -B tests/bridge/check_channel.py --evidence ../button-check
-```
-
-Open `button-check/pictures`. [Read the screenshots](docs/Nero/App%20pictures.md) or [follow both maps](docs/Nero/Test%20a%20game.md). Remove the local installation from the original folder with `py -3 cli/nero.py uninstall NeroTools`. Your project stays in place.
-
-```text
-Windows CLI → local project builder → PC artifact
-Editor → local stdio tools → shared operations → paired app provider (not connected)
-PC picture test → shared operations → private pipes → Star Trail → image + state
-```
-
-[Architecture](docs/ARCHITECTURE.md) · [Clients](docs/CLIENTS.md) · [Safety](docs/SECURITY.md) · [Tests](docs/TESTING.md) · [References](docs/RESEARCH.md)
+This builds a separate PC menu project. To remove the tools without removing the project, run `py -3 -IB cli/nero.py uninstall NeroTools` from the same source version.
 
 ## Check one PS5
 
-Open Command Prompt in this folder. Run `py -3 -IB cli/nero.py device status -`, type the console’s local IPv4 address and press Enter. The same command works with `NeroTools/cli/nero.py` after installation. `ready` and `standby` report the console’s response, not a paired session or a running app. [Read the results](docs/Nero/Check%20a%20connection.md). For a separate native cross-build in Ubuntu, see [Reference](docs/Nero/Reference.md).
+```powershell
+py -3 -IB cli/nero.py device connect -
+```
 
-## Limits
+Enter your console’s private IPv4 address on the next line. Nero checks only that address. For a saved console, replace `-` with `--profile living-room`. Use `device status -` instead for discovery alone.
 
-This is not a release candidate. The Windows menu template and graphical test are separate. The console build was cross-compiled, not installed or tested on a PS5. No console launcher, pairing credentials, SDK, private logs or raw captures are distributed. No other title or client is certified. Nero is independent and is not endorsed by Sony. Private use only; no redistribution license granted.
+| Result | What it establishes |
+| --- | --- |
+| `status: ready` or `standby` | The console answered discovery. |
+| `ftp.greeting: ready` | The service on `ftp.port` sent a complete FTP greeting. Nero tries 2121 first, then 2120 if needed. |
+| `app.connect: accepted` | A socket opened. The app’s identity and progress are still unknown. |
+| `screen: unknown` | No live picture was checked. Silence alone cannot confirm a crash. |
+
+The connection check stays local. `py -3 -IB cli/nero.py device ftpsrv-version` separately asks GitHub for the latest stable ftpsrv tag. It does not identify the running server, install an update or start FTP. [Troubleshoot service replies](docs/Nero/Check%20a%20connection.md#check-ps5-services-separately).
+
+## Inspect an exported screenshot
+
+From the full checkout with Pillow installed, use a photo you exported from the PS5 and a new output filename:
+
+```sh
+python3 -IB adapters/ps5/screenshot.py ../capture.jpg --out ../preview.png
+```
+
+Add `--previous ../earlier.jpg` to compare a pair. Nero can skip the preview when nothing changed. A changed image alone does not prove a button moved the selection. [How to read app pictures](docs/Nero/App%20pictures.md).
+
+## Explore the source
+
+| Directory | Purpose |
+| --- | --- |
+| `cli/`, `host/`, `templates/` | Project setup, builds and the PC walkthrough |
+| `native/`, `demo/` | Star Trail game logic and front ends |
+| `adapters/`, `integration/`, `security/` | Device checks, pictures, input and session boundaries |
+| `mcp/`, `contracts/` | Editor tools and message formats |
+| `tests/`, `docs/` | Reproducible checks and offline guides |
+
+[Architecture](docs/ARCHITECTURE.md) · [Editor clients](docs/CLIENTS.md) · [Security](docs/SECURITY.md) · [Testing](docs/TESTING.md) · [Research](docs/RESEARCH.md)
+
+Nero is independent and is not affiliated with or endorsed by Sony. Private use only. No redistribution license is granted.

@@ -18,13 +18,15 @@ class Health(unittest.TestCase):
         with (
             patch.object(d.presence, "probe", return_value={"status": status}),
             patch.object(
-                d.socket, "create_connection", side_effect=[app, ftp]
+                d.socket, "create_connection", side_effect=[app, TimeoutError(), ftp]
             ) as connect,
             patch("sys.stdin", io.StringIO(ADDR + "\n")),
             patch("sys.stdout", new_callable=io.StringIO) as out,
         ):
             code = d.main(["-"])
-        self.assertEqual(connect.call_count, 2)
+        self.assertEqual(
+            [c.args[0][1] for c in connect.call_args_list], [9100, 2121, 2120]
+        )
         self.assertNotIn(ADDR, out.getvalue())
         data = json.loads(out.getvalue())
         self.assertEqual(data["title"], "unknown")
@@ -50,10 +52,12 @@ class Health(unittest.TestCase):
 
     def test_previously_reported_ready_without_any_read(self):
         ftp = self.peer(TimeoutError())
-        with patch.object(d.socket, "create_connection", return_value=ftp) as connect:
+        with patch.object(
+            d.socket, "create_connection", side_effect=[ftp, ConnectionRefusedError()]
+        ) as connect:
             self.assertEqual(d.ensure_ftp(ADDR, time.monotonic() + 2, None), "timeout")
             ftp.recv.assert_called_once()
-            connect.assert_called_once()
+            self.assertEqual(connect.call_count, 2)
 
     def test_banner_and_request_first(self):
         for chunks, want in [
@@ -101,3 +105,107 @@ class Health(unittest.TestCase):
             self.assertFalse(d.services("hostname", time.monotonic() + 1)["ok"])
             connect.assert_not_called()
             udp.assert_not_called()
+
+    def test_first_ready_stops(self):
+        with patch.object(
+            d.socket, "create_connection", return_value=self.peer(b"220 Hello\r\n")
+        ) as conn:
+            result = d.select_ftp(ADDR, time.monotonic() + 8)
+            self.assertEqual(result["port"], 2121)
+            self.assertEqual(result["greeting"], "ready")
+            conn.assert_called_once()
+
+    def test_fallback_and_refusal_preserved(self):
+        for failure in (
+            TimeoutError(),
+            ConnectionRefusedError(),
+            self.peer(b"421 Busy\r\n"),
+        ):
+            with patch.object(
+                d.socket,
+                "create_connection",
+                side_effect=[failure, self.peer(b"220 OK\r\n")],
+            ):
+                r = d.select_ftp(ADDR, time.monotonic() + 8)
+                self.assertEqual((r["port"], r["greeting"]), (2120, "ready"))
+                self.assertEqual(r["other"]["port"], 2121)
+        with (
+            patch.object(d.presence, "probe", return_value={"status": "timeout"}),
+            patch.object(
+                d.socket,
+                "create_connection",
+                side_effect=[TimeoutError(), ConnectionRefusedError(), TimeoutError()],
+            ),
+        ):
+            r = d.services(ADDR, time.monotonic() + 8)
+            self.assertEqual(r["network"], "response")
+            self.assertEqual(r["ftp"]["connect"], "refused")
+            self.assertEqual(r["ftp"]["other"]["connect"], "timeout")
+
+    def test_cancel_during_first(self):
+        cancel = Event()
+
+        def interrupt(*args, **kwargs):
+            cancel.set()
+            raise TimeoutError()
+
+        with patch.object(d.socket, "create_connection", side_effect=interrupt) as conn:
+            self.assertEqual(
+                d.ensure_ftp(ADDR, time.monotonic() + 8, cancel), "cancelled"
+            )
+            conn.assert_called_once()
+
+    def test_installed_command(self):
+        import subprocess
+        import tempfile
+
+        cli = Path(__file__).resolve().parents[2] / "cli/nero.py"
+        with tempfile.TemporaryDirectory() as tmp:
+
+            def call(tool, *args):
+                return subprocess.run(
+                    [sys.executable, "-IB", tool, *args],
+                    cwd=tmp,
+                    check=False,
+                    input="bad\n",
+                    text=True,
+                    capture_output=True,
+                    timeout=15,
+                )
+
+            self.assertEqual(call(cli, "install", "tools").returncode, 0)
+            for tool in (cli, "tools/cli/nero.py"):
+                result = call(tool, "device", "connect", "-")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(
+                    json.loads(result.stdout),
+                    {"ok": False, "status": "invalid_address"},
+                )
+            self.assertEqual(call(cli, "uninstall", "tools").returncode, 0)
+            self.assertFalse((Path(tmp) / "tools").exists())
+
+    def test_release_metadata(self):
+        from adapters.ps5 import versions
+
+        with patch.object(versions, "HTTPSConnection") as web:
+            response = web.return_value.getresponse.return_value
+            response.status = 200
+            for tag, want in [
+                ("v1.2.3", "v1.2.3"),
+                ("v1.2", "v1.2"),
+                ("arbitrary", None),
+                ("v1.2-rc1", None),
+            ]:
+                response.read.return_value = json.dumps(
+                    {"tag_name": tag, "draft": False, "prerelease": False}
+                ).encode()
+                self.assertEqual(versions.latest(), want)
+            response.read.return_value = (
+                b'{"tag_name":"v1.2","draft":false,"prerelease":true}'
+            )
+            self.assertIsNone(versions.latest())
+            response.status = 302
+            self.assertIsNone(versions.latest())
+            web.return_value.request.side_effect = TimeoutError()
+            self.assertIsNone(versions.latest())
+            web.return_value.close.assert_called()
