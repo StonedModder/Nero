@@ -67,6 +67,14 @@ Read pending notes with `control.drain()`. This returns them in arrival order an
 
 Notes do not authorize button presses or resume automation.
 
+## If ownership is lost
+
+Call `takeover()` immediately if you cannot confirm which input belongs to Nero.
+
+If a local ownership check fails during `resume()`, pass `owned=False`. Nero switches to **watch**, cancels queued and held inputs, and raises `ValueError`. This happens even if the requested mode is invalid.
+
+For example, `control.resume("invalid", owned=False)` still stops input. Correcting the mode alone will not restart automation. Confirm that the inputs have been released before attempting recovery.
+
 ## Resume safely
 
 1. Confirm that Nero's inputs have been released and that you are ready to give control back.
@@ -74,7 +82,7 @@ Notes do not authorize button presses or resume automation.
 3. Check ownership locally. If confirmed, call `resume("act", owned=True)`.
 4. Check the visible result before allowing another press on a newer frame.
 
-A new observation alone does not resume automation.
+A new observation alone does not resume automation. A previous observation cannot be reused after an interruption or failed ownership check.
 
 If a controller assignment prompt appears, take over immediately. Do not guess a profile or repeat presses. Resolve ownership first and wait for a fresh observation without the prompt.
 
@@ -82,7 +90,7 @@ If a controller assignment prompt appears, take over immediately. Do not guess a
 
 A denied command raises `ValueError`. Check the mode, ownership and observation sequence. Supported buttons are `up`, `down`, `left`, `right`, `cross` and `circle`. Holds must be whole milliseconds from 1 through 10,000.
 
-If a press fails, check that input was cancelled before resuming. If release fails, keep automation stopped and verify the input state independently.
+If a press fails, check that input was cancelled before resuming. If release fails, keep automation stopped and verify the input state independently. A **watch** mode alone does not prove that a failed release succeeded.
 
 A failed release or a disconnect disables that control session permanently. Create a new session only after cleanup and ownership are confirmed.
 

@@ -129,6 +129,75 @@ class ControlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.control.resume("act", owned=True)
 
+    def test_invalid_mode_cannot_prevent_ownership_loss_halt(self):
+        self.enable()
+        self.control.act("cross", Control.MAX_HOLD_MS)
+        self.queue.start_hold()
+        self.assertEqual(self.queue.held, [("cross", Control.MAX_HOLD_MS)])
+        self.control.observe(2)
+        self.control.act("right", 100)
+
+        with self.assertRaises(ValueError):
+            self.control.resume("invalid", owned=False)
+
+        self.assertEqual(self.control.mode, "watch")
+        self.assertEqual(self.queue.held, [])
+        self.assertEqual(self.queue.pending, [])
+        self.assertEqual(self.queue.releases, 1)
+        with self.assertRaises(ValueError):
+            self.control.resume("act", owned=True)
+        with self.assertRaises(ValueError):
+            self.control.observe(2)
+        self.control.observe(3)
+        with self.assertRaises(ValueError):
+            self.control.act("cross", 100)
+        self.control.resume("act", owned=True)
+        self.control.act("circle", 100)
+        self.assertEqual(self.queue.pending, [("circle", 100)])
+
+    def test_unconfirmed_ownership_precedes_mode_type_validation(self):
+        for mode, owned in ((None, False), ([], None), ("invalid", 1)):
+            with self.subTest(mode=mode, owned=owned):
+                queue = InputQueue()
+                control = Control(queue.press, queue.release)
+                control.observe(1)
+                control.resume("act", owned=True)
+                control.act("left", 5000)
+                queue.start_hold()
+                control.observe(2)
+
+                with self.assertRaises(ValueError):
+                    control.resume(mode, owned=owned)
+
+                self.assertEqual(control.mode, "watch")
+                self.assertEqual(queue.held, [])
+                self.assertEqual(queue.pending, [])
+                self.assertEqual(queue.releases, 1)
+                with self.assertRaises(ValueError):
+                    control.resume("act", owned=True)
+                control.observe(3)
+                control.resume("act", owned=True)
+                self.assertEqual(control.mode, "act")
+
+    def test_ownership_loss_with_invalid_mode_and_failed_release_is_terminal(self):
+        self.enable()
+        self.control.act("down", 5000)
+        self.queue.start_hold()
+        self.queue.fail_release = True
+
+        with self.assertRaises(ValueError):
+            self.control.resume("invalid", owned=False)
+
+        self.assertEqual(self.control.mode, "watch")
+        self.assertEqual(self.queue.releases, 1)
+        self.queue.fail_release = False
+        with self.assertRaises(ValueError):
+            self.control.observe(2)
+        with self.assertRaises(ValueError):
+            self.control.resume("act", owned=True)
+        with self.assertRaises(ValueError):
+            self.control.act("cross", 100)
+
     def test_leaving_act_mode_releases_and_invalidates_frame(self):
         self.enable()
         self.control.act("circle", 5000)

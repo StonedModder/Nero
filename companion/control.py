@@ -74,11 +74,12 @@ class Control:
         """Set a mode after a local ownership check, never from remote text."""
         with self._lock:
             self._check_open()
-            if type(mode) is not str or mode not in self.MODES:
-                raise ValueError("Unknown control mode")
+            # Ownership loss must halt input even if the requested mode is invalid.
             if owned is not True:
                 self._halt()
                 raise ValueError("Local ownership is not confirmed")
+            if type(mode) is not str or mode not in self.MODES:
+                raise ValueError("Unknown control mode")
             if self._seq <= self._barrier:
                 raise ValueError("A newer observation is required")
             if self._mode == "act" and mode != "act":
