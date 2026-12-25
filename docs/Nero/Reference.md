@@ -145,6 +145,16 @@ Expect `absent` on a fresh library, then `staged` twice. An identical copy is re
 
 For a development connection, see [[Check a connection]].
 
+## Check a PS5 screenshot (source preview)
+
+A **PS5 screen** picture includes system dialogs. An **app frame** shows only what the app drew. A screen picture cannot verify the running build, player number or a crash. Never share a picture that shows personal information.
+
+To inspect a screenshot you already exported from the PS5, use a checkout with Python and Pillow installed. From its root, run `python -m adapters.ps5.screenshot first.jpg --out first-preview.png`. For a second picture run `python -m adapters.ps5.screenshot second.jpg --previous first.jpg --out change.png`. Choose a new output name each time. This is a local comparison, not a live connection.
+
+The short reply reports a small preview, a crop around a change, or `unchanged` with no new image. It never sends the original in text. A change can be a clock or notification. Check the selected label before crediting an action. An unchanged picture alone does not mean a freeze.
+
+Live capture requires a trusted connection to the PS5 gallery and one confirmed Create action. The host adapter waits for one new stable image and leaves it on the PS5. This is not a bundled controller or a desktop capture. If the service does not reply, the result is unknown. Do not reuse an old picture. If the format is unsupported, export a JPEG or PNG from your PS5.
+
 ## Update or remove Nero
 
 Use [[Set up Nero]] to remove the tools only when finished. Keep your own projects and any backups. Extract a newer preview into a **new** folder, then repeat setup there. Do not overwrite an old project.
