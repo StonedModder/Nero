@@ -47,6 +47,7 @@ host/devices.py
 host/projects.py
 host/walkthrough.py
 integration/channel.py
+integration/pad.py
 integration/lifecycle.py
 integration/picture.py
 integration/pilot.py
@@ -63,6 +64,7 @@ templates/observatory.c
 tests/native/test_ui.py
 tests/bridge/check_channel.py
 tests/bridge/check_stdio.py
+tests/bridge/check_pad.py
 tests/bridge/test_guard.c
 tests/capture/test_capture.py
 tests/capture/test_display.py

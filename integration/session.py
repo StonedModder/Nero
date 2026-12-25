@@ -18,6 +18,7 @@ import time
 from typing import Protocol
 
 from adapters.frames import Frame
+from integration.pad import Pad
 
 SIZE = 480 * 270 * 3
 FIELDS = frozenset(
@@ -278,11 +279,13 @@ class Session:
                 }
             if op == "capture":
                 return {"ok": True, "frame": self._capture(deadline, cancel).compact()}
-            if (
-                op != "input"
-                or message.get("button") not in BUTTONS
-                or message.get("scope") != "paired_app"
-            ):
+            if message.get("scope") != "paired_app":
+                return {"ok": False, "error": "unsupported"}
+            if op == "pad":
+                gesture = message.get("pad")
+                if type(gesture) is not Pad or getattr(self.link, "supports_pad", False) is not True:
+                    return {"ok": False, "error": "unsupported"}
+            elif op != "input" or message.get("button") not in BUTTONS:
                 return {"ok": False, "error": "unsupported"}
             shot = self.latest
             if (
@@ -291,7 +294,14 @@ class Session:
                 or not -250 <= time.time_ns() // 1000000 - shot.captured_ms <= 2000
             ):
                 raise ValueError("Capture first")
+            if op == "pad" and gesture.frame_id != shot.frame.frame_id:
+                return {"ok": False, "error": "stale_frame"}
             self._used = True
+            if op == "pad":
+                self.link.pad(self.identity, gesture, deadline, cancel)
+                self._guard(deadline, cancel)
+                self._notice("input")
+                return {"ok": True, "frame": self._capture(deadline, cancel).compact()}
             self.link.tap(
                 self.identity, shot.frame.frame_id, message["button"], deadline, cancel
             )

@@ -10,12 +10,14 @@ import subprocess as sp
 import sys
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'mcp'), str(ROOT)]
 import server
 from integration.channel import HostChannel
 from integration.picture import png
+from integration.pad import Pad, pad_tool
 from integration.pilot import open_app
 from integration.session import Session, digest
 from security.paired import Launcher
@@ -44,31 +46,61 @@ class Bridge:
                 fields['scope'] = {'type': 'string', 'const': self.scope}
                 tool['description'] += ('. Request capture with image=true before each tap.' if self.image_gate
                                         else '. Capture first; one tap per fresh picture.')
+        if self.session.paired and getattr(self.session.link, 'supports_pad', False) is True:
+            tools.append(pad_tool(self.scope))
         return tools
 
     def dispatch(self, request, stop):
         message = request.copy()
         op = message['operation']
-        image = message.pop('image', False) if op == 'capture' else False
+        image = message.pop('image', False) if op in ('capture', 'pad') else False
         if type(image) is not bool:
             return server.core.error('invalid'), []
-        if op == 'input' and message.pop('scope', self.scope) != self.scope:
+        if op in ('input', 'pad') and message.pop('scope', self.scope) != self.scope:
             return server.core.error('invalid'), []
         if not self.lock.acquire(False):
             return server.core.error('invalid'), []
         try:
             # An internal first-frame check is not the caller's observation.
-            if self.require_picture and op == 'input':
+            if self.require_picture and op in ('input', 'pad'):
                 return server.core.error('stale_frame'), []
-            if self.image_gate and op in ('capture', 'input'):
-                self.require_picture = True
-            result = server.core.dispatch(message, stop)
+            if op == 'pad':
+                if not self.session.paired:
+                    return server.core.error('unpaired'), []
+                if getattr(self.session.link, 'supports_pad', False) is not True:
+                    return server.core.error('unsupported'), []
+                version = message.pop('version', None)
+                if type(version) is not int or version != 1:
+                    return server.core.error('invalid'), []
+                timeout = message.pop('timeout_ms', 3000)
+                if not server.core.valid(timeout, server.core.COMMON['timeout_ms']):
+                    return server.core.error('invalid'), []
+                message.pop('operation')
+                try:
+                    gesture = Pad.parse(message)
+                except ValueError:
+                    return server.core.error('invalid'), []
+                if timeout <= gesture.hold_ms:
+                    return server.core.error('timeout'), []
+                self.require_picture = self.image_gate
+                result = self.session.execute({'operation': 'pad', 'scope': 'paired_app',
+                                               'pad': gesture}, time.monotonic() + timeout / 1000, stop)
+                result = server.core.compact('capture', result, {})
+                if stop.is_set() or (result['ok'] and not self.session.paired):
+                    return server.core.error('cancelled'), []
+            else:
+                if self.image_gate and op in ('capture', 'input'):
+                    self.require_picture = True
+                result = server.core.dispatch(message, stop)
             if not result.get('ok'):
                 return result, []
             result['backend'] = self.session.identity.source
             if op in ('doctor', 'capabilities', 'status'):
                 result['connected'] = result['paired']
                 result['paired'] = result['connected'] and not self.host
+                if (result['connected'] and 'capabilities' in result
+                        and getattr(self.session.link, 'supports_pad', False) is True):
+                    result['capabilities'].append('pad')
             if 'scope' in result:
                 result['scope'] = self.scope
             if 'input_scope' in result:
@@ -117,7 +149,7 @@ def serve_paired(launcher, folder, approved_sha, cancel):
 
 
 @contextmanager
-def connect_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel):
+def connect_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel, *, pad=False):
     """Auto-bind one locally enrolled facility, then prove the running app with pixels.
 
     Trusted host API, not an MCP tool. Entries are (pinned_device_id, driver,
@@ -144,7 +176,10 @@ def connect_device(device_id, facilities, builds, lock, report, folder, approved
         raise Unavailable('Ambiguous console' if selected else 'No enrolled console driver')
     pin, driver, pipes = selected[0]
     make = Launcher.for_pipes if pipes else Launcher
-    launcher = make(driver, Pair(pin, APP, Required), builds, lock, report)
+    if type(pad) is not bool or (pad and not pipes):
+        raise ValueError('Pad gestures require a title pipe')
+    permissions = Required | {'pad'} if pad else Required
+    launcher = make(driver, Pair(pin, APP, permissions), builds, lock, report)
     with open_app(launcher, folder, approved_sha, cancel) as session:
         result = session.execute({'operation': 'capture'}, monotonic() + 5, cancel)
         first = session.latest
@@ -154,10 +189,10 @@ def connect_device(device_id, facilities, builds, lock, report, folder, approved
         yield session
 
 
-def serve_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel):
+def serve_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel, *, pad=False):
     """Open the selected development app before binding the stdio server."""
     with _exclusive_server(), connect_device(
-            device_id, facilities, builds, lock, report, folder, approved_sha, cancel) as session:
+            device_id, facilities, builds, lock, report, folder, approved_sha, cancel, pad=pad) as session:
         _serve(session, require_picture=True)
 
 

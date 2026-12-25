@@ -134,8 +134,8 @@ static const char *guard_tap(const char *line, size_t length, const char *sessio
 
 static struct {
     int enabled, available, requested;
-    Uint32 started, taken, frame;
-    char session[17], line[49];
+    Uint32 started, taken, frame, pressed, hold_ms;
+    char session[17], line[52];
     size_t used, sent, total;
     unsigned char packet[NERO_BYTES + 512];
 } channel;
@@ -160,6 +160,38 @@ static int pending_io(void)
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 }
 
+/* PAD <session> <frame hex> <10 bytes in lowercase hex> LF.
+ * No tokenization, variable lengths, second commands or numeric coercion. */
+static int begin_gesture(Uint32 now)
+{
+    char prefix[32];
+    unsigned char data[10] = {0};
+    int n = snprintf(prefix, sizeof prefix, "PAD %s %08x ", channel.session, (unsigned)channel.frame);
+    int granted = channel.available;
+    channel.available = 0;
+    if (!granted || !channel.frame || now - channel.taken > 2000u ||
+        n != 30 || channel.used != 51 || channel.line[50] != '\n' ||
+        memcmp(channel.line, prefix, 30)) return 0;
+    for (int i = 0; i < 20; ++i) {
+        unsigned char c = (unsigned char)channel.line[30+i];
+        unsigned value;
+        if (c >= '0' && c <= '9') value = c - '0';
+        else if (c >= 'a' && c <= 'f') value = c - 'a' + 10u;
+        else return 0;
+        data[i/2] = (unsigned char)(data[i/2] * 16u + value);
+    }
+    NeroPad state = {
+        (uint16_t)(data[0] * 256u + data[1]),
+        data[2]-100, data[3]-100, data[4]-100, data[5]-100,
+        data[6], data[7], (uint16_t)(data[8] * 256u + data[9])
+    };
+    if (!nero_pad_begin(&app, state)) return 0;
+    channel.pressed = SDL_GetTicks();
+    channel.hold_ms = state.hold_ms;
+    channel.used = 0;
+    return 1;
+}
+
 /* Limit work per turn. EOF, a bad request or a lost foreground ends this
  * private launch. Do not re-arm a previous command when focus returns. */
 static int receive_command(void)
@@ -169,12 +201,25 @@ static int receive_command(void)
     if (channel.used >= sizeof channel.line ||
         (channel.used && now - channel.started > 500u)) return 0;
     ssize_t count = read(0, channel.line + channel.used, sizeof channel.line - channel.used);
+    if (channel.hold_ms) {
+        /* Poll focus and EOF throughout. Do not delay presentation or accept
+         * another input until a new frame has been delivered after release. */
+        if (count >= 0 || !pending_io() || !app.pad.hold_ms) return 0;
+        if (now - channel.pressed >= channel.hold_ms) {
+            nero_release_all(&app);
+            channel.hold_ms = 0;
+            channel.requested = 1;
+            event_log("pad_released");
+        }
+        return 1;
+    }
     if (count < 0) return pending_io();
     if (!count || channel.total) return 0;
     if (!channel.used) channel.started = now;
     channel.used += (size_t)count;
     if (channel.used == sizeof channel.line) return 0;
     if (!memchr(channel.line, '\n', channel.used)) return 1;
+    if (channel.used >= 4 && !memcmp(channel.line, "PAD ", 4)) return begin_gesture(now);
     if (channel.used == 5 && !memcmp(channel.line, "LOOK\n", 5)) {
         channel.available = 0;
     } else {
@@ -525,6 +570,7 @@ int main(int argc, char **argv)
     }
     result = 0;
 end:
+    nero_release_all(&app);
     event_log(result ? "display_error" : "stopped");
     detach(&s);
 #ifdef NERO_G19

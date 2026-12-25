@@ -74,4 +74,19 @@ python3 -IB cli/nero.py compare-display ../display-check/menu.ppm ../display-che
 
 If you expected a change, check the input source and save two fresh pictures at the same resolution. The check does not identify the app, prove a live connection or send buttons.
 
+## Try both sticks, triggers and a button combination
+
+1. In the same Ubuntu window, run this separate check from the Nero source folder. Pick a new output folder if **pad-check** already exists.
+
+```sh
+python3 -IB tests/bridge/check_pad.py --evidence ../pad-check
+```
+
+2. Look for `PASS host pad`. In **pad-check**, compare `menu.png` with `settings.png`. Holding **Cross** and **L1** together opens Settings once. The right stick switches to Lagoon in `lagoon.png`. The left stick switches back to Charcoal in `left.png`.
+3. Open `trigger.png` and `neutral.png`. **R2** changes the background to Lagoon and **L2** restores Charcoal. Open `pad.json` for the exact inputs and observed frames.
+
+The computer demo reads one action per press. Other apps can read every held button and axis together. Push a stick at least 40 percent or squeeze a trigger halfway for a menu change. The hold ends on the first app tick after the requested time. No controller input goes to the desktop or console menu.
+
+If the check stops, first run the button check above. If that works, make sure the program and tests came from the same preview. Restart with a fresh folder. Don’t resend a press based on an old picture.
+
 Next: [[Test a game]] · [[Start Here]]

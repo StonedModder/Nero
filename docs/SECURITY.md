@@ -6,7 +6,7 @@ The standalone server has **no attached console**. It uses standard input and ou
 
 `security.paired.Launcher` is the local implementation of the lease used by `integration.pilot.open_app`. Construct it only inside a trusted host with a reviewed driver, a pinned `Pair`, an absolute build root, one shared `hardware.lock` in a private project directory and a `Report`. Do not accept driver objects, lock paths, credentials, pairing records or approval hashes from tool messages. Keep these directories free of untrusted writers. Do not expose the lease as a remote object.
 
-The driver must authenticate the device using the approved development facility and its private credential store. It returns the authenticated identity and exact app permissions, not a user assertion. Only `Nero.StarTrail` with launch, observe, tap and restore is accepted. This package does not supply a console transport, pairing service or credential store. The driver must bind operations to that identity, check focus atomically at input, limit frame size before buffering, enforce deadlines and release any held buttons independently on disconnect. A driver must mark failures by exception, never report success for queued work. For tap and cleanup only `None` or `True` confirms completion.
+The driver must authenticate the device using the approved development facility and its private credential store. It returns the authenticated identity and exact app permissions, not a user assertion. Only `Nero.StarTrail` with launch, observe, tap and restore is accepted. Title pipes can also opt in to the distinct `pad` grant below. This package does not supply a console transport, pairing service or credential store. The driver must bind operations to that identity, check focus atomically at input, limit frame size before buffering, enforce deadlines and release any held buttons independently on disconnect. A driver must mark failures by exception, never report success for queued work. For tap and cleanup only `None` or `True` confirms completion.
 
 ## Before and during a run
 
@@ -33,6 +33,14 @@ with connect_device(target_id, registry, builds, lock, report, folder, approved_
 ```
 
 The host driver must authenticate the peer inside the lease. Missing and duplicate enrollments fail without launching. A stale, missing or uniform initial image aborts startup. On stdio, the client must still capture before sending input. No Remote Play client is part of this path. The PC tests use a controlled driver; they do not verify a physical device.
+
+### App gestures
+
+`connect_device` and `serve_device` default to taps only. For a matching, updated title on private pipes, the local host can pass `pad=True` **only** if the pinned enrollment includes `Required | {'pad'}`. The peer must independently return the same grants. Neither tools nor title data can switch this on. A new host demo exposes the same gestures, labelled `host`.
+
+A `pad` request names the last observed frame. It shares the one-action allowance with `input`. A gesture holds an app-owned `NeroPad` state; it does not create a controller on the system. In `serve_device`, use `capture(image=true)` before the first gesture. Request `image=true` on the gesture for the next decision, or capture again. No action retries. Deadline: three seconds. Closing the pipe, losing focus or cancelling the session ends input. The normal return includes the first observed post-release frame metadata, not an assertion that the scene changed.
+
+Wire: `PAD`, session (16 hexadecimal characters), frame (8 hex), gesture (20 hex), separated by single spaces, then LF. Lowercase hex only. Gesture is a big-endian 16-bit button mask (see `NeroButton`), four one-byte stick positions offset by 100, two trigger bytes, and a big-endian 16-bit hold in milliseconds. Press and release are processed on the render loop. Use the clock of the receiving app, not the caller's round-trip time.
 
 ## Title folder handoff v1
 

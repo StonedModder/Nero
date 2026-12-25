@@ -41,6 +41,21 @@ typedef struct {
 int nero_draw_menu(uint8_t *rgb, const NeroMenu *menu, unsigned index, uint32_t tick);
 int nero_navigate(unsigned *index, const char *action, const NeroEvents *events);
 
+/* App-local input. The masks are stable on the private title channel. */
+typedef enum {
+    NP_CROSS = 1u, NP_CIRCLE = 2u, NP_TRIANGLE = 4u, NP_SQUARE = 8u,
+    NP_UP = 16u, NP_DOWN = 32u, NP_LEFT = 64u, NP_RIGHT = 128u,
+    NP_L1 = 256u, NP_R1 = 512u, NP_L3 = 1024u, NP_R3 = 2048u,
+    NP_OPTIONS = 4096u, NP_CREATE = 8192u, NP_TOUCHPAD = 16384u, NP_PS = 32768u
+} NeroButton;
+
+typedef struct {
+    uint16_t buttons;
+    int lx, ly, rx, ry;  /* -100..100, positive right/down */
+    uint8_t l2, r2;      /* 0..255 */
+    uint16_t hold_ms;    /* 1..2000 */
+} NeroPad;
+
 typedef struct {
     NeroScene scene;
     unsigned selected, background, layout, stars;
@@ -53,7 +68,11 @@ typedef struct {
     NeroLog log;
     NeroEvents events;
     int reduce_motion;
+    NeroPad pad;
 } Nero;
+
+/* Start one gesture. Observe app->pad until release. Returns zero on invalid input. */
+int nero_pad_begin(Nero *app, NeroPad state);
 
 void nero_init(Nero *app, NeroLog log);
 void nero_init_at(Nero *app, NeroLog log, const char *app_folder);
