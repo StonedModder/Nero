@@ -2,49 +2,57 @@
 
 # Nero
 
-**Build a homebrew app, press a button and see what changed.** Nero puts the picture before and after each action next to the build that produced it. You can tell whether a menu moved, a setting stuck or a counter jumped twice.
+Nero is a development toolkit for **PS5 homebrew apps and games**. Start a C project, build it on your PC and check how your app responds to input. You can work from the command line or connect a compatible editor.
 
-Nero is a spiritual sibling to ChatGPT Skydive, built independently for PS5 homebrew development. It is not affiliated with OpenAI or Sony.
+[User guide](docs/Nero/Start%20Here.md) · [Command reference](docs/Nero/Reference.md) · [Troubleshooting](docs/Nero/When%20something%20goes%20wrong.md)
 
-[Start here](docs/Nero/Start%20Here.md) · [Windows setup](docs/Nero/Set%20up%20Nero.md) · [Command reference](docs/Nero/Reference.md) · [Troubleshooting](docs/Nero/When%20something%20goes%20wrong.md)
+## Visual testing
 
-## Get the source
+Press **Down** once in a menu. Did the highlight move one row, skip an item or stay where it was?
 
-```sh
-git clone https://github.com/StonedModder/Nero.git
-cd Nero
+For apps that support Nero, compare screenshots taken before and after an action with the inputs recorded in the app’s log. That helps you tell a missed button press from a screen that didn’t update. After a fix, repeat the same steps to check the result.
+
+Already have screenshots? [Compare saved images on your PC](docs/Nero/App%20pictures.md) without connecting a console.
+
+## Build your first project
+
+You can start on Windows with **Python 3.12 or newer** and **Zig**. You don’t need a console or a PS5 SDK for this step.
+
+[Download the source](https://github.com/StonedModder/Nero/archive/refs/heads/main.zip) and extract it, or clone the repository with Git. Open PowerShell in the folder containing `cli`. Install the tools in a new `NeroTools` folder:
+
+```powershell
+py -3 cli/nero.py install NeroTools
+py -3 NeroTools/cli/nero.py setup
+py -3 NeroTools/cli/nero.py doctor
 ```
 
-You can also choose **Code → Download ZIP** on GitHub. Extract it before running commands. The examples call this top folder the *source folder*. Keep the `cli`, `demo`, `native` and `tests` folders together.
+Look for `PC host ready`. The `native PS5 unsupported` message is normal for the PC tools. Choose an unused project name, then build it:
 
-## See it work without a console
-
-In **Star Trail**, one press should add one point. The walkthrough builds a temporary copy with a drawing mistake, catches it in a picture, rebuilds the corrected copy and plays through two maps. Your source files stay untouched.
-
-![Star Trail on PC: one press shows 2 in the faulty build and 1 after the correction](docs/Nero/media/counter.png)
-
-From the full checkout in **Ubuntu or Ubuntu on WSL**, use Python 3.12+, a C compiler, `pkg-config` and the SDL2 development files. Choose a new output folder next to the checkout.
-
-```sh
-python3 -IB cli/nero.py run --host-demo --evidence ../counter-check
+```powershell
+py -3 NeroTools/cli/nero.py init my-app --template menu
+cd my-app
+py -3 ../NeroTools/cli/nero.py build
+py -3 ../NeroTools/cli/nero.py test
 ```
 
-Open `../counter-check/report.json`. Compare `before/screenshots/menu-006-cross.png` with `after/screenshots/menu-006-cross.png`. No window opens. [Follow the exercise by hand](docs/Nero/Find%20and%20fix%20a%20problem.md) or [try the maps](docs/Nero/Test%20a%20game.md).
+Expect `Compile check passed`. This checks compilation without running the app. Edit `main.c` and rebuild, or follow [Run your app](docs/Nero/App%20sessions.md) to start, restart and stop your PC build.
 
-## Choose your next step
+## Guides
 
-| Goal | Guide |
+| Task | Where to start |
 | --- | --- |
-| Create a C project on Windows with Python and Zig | [First app](docs/Nero/Make%20your%20first%20app.md) · [Seven starter projects](docs/Nero/Templates.md) |
-| Run your own trusted build and stop it safely | [App sessions](docs/Nero/App%20sessions.md) |
-| Compare frames, review inputs or use an editor | [Pictures and controls](docs/Nero/App%20pictures.md) · [Editor tools](docs/Nero/Editor%20tools.md) |
-| Build the native demo with your local SDK | [Offline builds and export checks](docs/Nero/Native%20builds.md) |
-| Check a console without starting a service | [Connection checks](docs/Nero/Check%20a%20connection.md) |
+| Set up your tools or choose a project template | [Windows setup](docs/Nero/Set%20up%20Nero.md) · [Project templates](docs/Nero/Templates.md) |
+| Make a change and check the result | [Edit and rebuild](docs/Nero/Change%20something.md) · [Visual debugging on Ubuntu or WSL](docs/Nero/Find%20and%20fix%20a%20problem.md) |
+| Work from your editor | [Editor setup and available tools](docs/Nero/Editor%20tools.md) |
+| Prepare for PS5 development | [Native builds](docs/Nero/Native%20builds.md) · [Console connections](docs/Nero/Check%20a%20connection.md) |
+| Work on Nero itself | [Architecture](docs/ARCHITECTURE.md) · [Local tests](docs/TESTING.md) · [Security](docs/SECURITY.md) |
 
-**Development preview.** The PC demo is the reproducible example. A native build or a staged folder does not confirm installation, a live PS5 picture or player-one input. Console features require a compatible development setup. For diagnostics use `device status` or `device connect --no-auto-ftp`. Without that flag, `connect` may download and start an FTP server. Read [Connect safely](docs/Nero/Connect%20safely.md) first.
+## PS5 support
 
-## Inside the project
+Console features are experimental. Live screenshots and input require a compatible development setup and an app that supports them. The native build command currently builds the bundled example with your own SDK. It does not convert a PC project into a PS5 app.
 
-`cli/` and `host/` manage projects. `native/`, `templates/` and `demo/` contain the C examples. `adapters/`, `integration/` and `security/` handle pictures, input and sessions. `mcp/` connects editors. The [wiki](docs/Nero/Start%20Here.md) travels with the source; open `docs/Nero` in Obsidian for the visual map.
+Read [Connect safely](docs/Nero/Connect%20safely.md) before using `device connect`. By default, it may download and start an FTP server. Use `device connect --no-auto-ftp` for a read-only check.
 
-[Architecture](docs/ARCHITECTURE.md) · [Editor integration](docs/CLIENTS.md) · [Local checks](docs/TESTING.md) · [Security](docs/SECURITY.md) · [Source notes](docs/RESEARCH.md)
+---
+
+Nero is an independent project in the spirit of ChatGPT Skyline, built for the homebrew community. It is not affiliated with OpenAI or Sony.
