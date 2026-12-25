@@ -32,11 +32,12 @@ Find the symptom below. Start with the first error you see. This preview runs on
 2. If Ubuntu adjusted its clock, the PC picture test can wait briefly for the next picture. If it stops, let the clock settle, then start a new test in an unused folder. For example, use `../second-run` instead of `../first-run` in [[Make your first app]].
 3. Check the new menu and counter pictures. If the test stops again, keep the error and the time it happened. An old picture alone cannot tell you whether the PS5 is connected.
 
-## The tool says unpaired
+## The tool says no_adapter or unpaired
 
-1. Follow the local check in [[Connect safely]]. Look for `"ok":true` and `"paired":false`.
-2. This standalone check reports only its own connection. It does not check your PS5. Continue the PC picture test without pairing. For a running app, check the connection in the editor that started it. See [[Check a connection]].
-3. Continue with the graphical example in [[Make your first app]].
+1. In the editor that started the app, ask for Nero’s **doctor** check. A separate command window checks a different copy of Nero.
+2. If you see `no_adapter` or `"adapter_bound":false`, this copy has no app connection. It did not ask the PS5 to pair. Older previews could say `unpaired` here. Leave console settings alone. Follow [[Check a connection]] to select the running example.
+3. If you see `unpaired` with `"adapter_bound":true`, check the selected app session in the program that launched it. Do not retry buttons until you can see a fresh picture.
+4. For the PC example, follow [[Make your first app]]. It does not need a console.
 
 ## The screen is blank or looks frozen
 

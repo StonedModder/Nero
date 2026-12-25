@@ -238,7 +238,9 @@ def check(out):
         status, _ = call(p, 'doctor')
         assert not status['paired'] and not status['capabilities']
         assert status['adapter_bound'] is False and status['connection_scope'] == 'this_server'
-        assert call(p, 'capture')[0]['error'] == 'unpaired'
+        missing, _ = call(p, 'capture')
+        assert missing['error'] == 'disconnected' and missing['reason'] == 'no_adapter'
+        assert missing['connection_scope'] == 'this_server'
     records = []
     with client(True) as p:
         info, _ = call(p, 'doctor')

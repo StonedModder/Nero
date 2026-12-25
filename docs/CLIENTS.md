@@ -9,7 +9,7 @@ The host speaks MCP over standard input and output. Run `py -3 -I -B mcp/server.
 | Claude Code, Codex, OpenCode, Cursor, Cline, Roo Code, OpenClaw | Not tested | Use the local process only if your version supports it. Otherwise use the command line. |
 | Other local clients | Not tested | Requires a compatible local process connection. |
 
-Hermes itself uses the Python SDK. These are two client paths, not two independent protocol libraries or two tested editors. To reproduce, use a clean Python environment with Hermes source on its import path and the indicated SDK installed. Point HERMES_HOME to an empty private directory and run `python -B -s -P tests/clients/test_clients.py` with that interpreter. No account is needed. Each client must get the same tool list. `doctor` and `capabilities` answer. `status`, `capture`, `input` and `logs` must return `unpaired`. This test never attaches a device.
+Hermes itself uses the Python SDK. These are two client paths, not two independent protocol libraries or two tested editors. To reproduce, use a clean Python environment with Hermes source on its import path and the indicated SDK installed. Point HERMES_HOME to an empty private directory and run `python -B -s -P tests/clients/test_clients.py` with that interpreter. No account is needed. Each client must get the same tool list. `doctor` and `capabilities` answer. `status`, `capture`, `input` and `logs` must return `disconnected` with `reason: no_adapter` and `connection_scope: this_server`. Older previews returned `unpaired` in this case. This test never attaches a device. Check `doctor` in the same process before retrying. Only a bound adapter can report `unpaired`; this is the app session's state, not the console's account status.
 
 ## Counter comparison
 

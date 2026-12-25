@@ -19,7 +19,8 @@ Look for `"ok":true`. That means the program answered. `"paired":false` and `"ca
 | Message | What to do |
 | --- | --- |
 | `invalid` | Copy the full line into Command Prompt. |
-| `unpaired` | Stop. Don't send buttons until Nero identifies your development app. |
+| `disconnected` with `no_adapter` | This copy of Nero has no app connection. Check the copy your editor is using. No console was contacted. |
+| `unpaired` | This app connection has no confirmed session. Check the selected app before sending buttons. |
 | `unsupported` | Use `doctor` to check which actions are available. |
 | `cancelled` | Nero stopped waiting. Check that no button is held before continuing. |
 | `timeout` or `disconnected` | Check the app and its controller before trying again. Don't repeat a button blindly. |

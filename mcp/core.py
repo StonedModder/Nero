@@ -173,6 +173,10 @@ def dispatch(request: Message, cancel: threading.Event | None = None) -> dict:
                            connection_scope='this_server', adapter_bound=adapter is not None,
                            input_scope='paired_app', timeout_ms=3000,
                            on_disconnect='release_all', host=True)
+        # This process has no route to an app. No peer was asked to pair.
+        if adapter is None:
+            return dict(error('disconnected'), reason='no_adapter',
+                        connection_scope='this_server')
         if not paired:
             return error('unpaired')
         if op not in available:
