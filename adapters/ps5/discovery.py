@@ -160,15 +160,34 @@ def services(addr, deadline, cancel=None):
     }
 
 
+def connect_services(addr, deadline, cancel=None, *, auto_ftp=True, directory=None, opener=None):
+    """Read-only checks, then optionally install and start official ftpsrv."""
+    observed = services(addr, deadline, cancel)
+    if not auto_ftp or observed.get("status") not in ("ready", "standby"):
+        return observed
+    if observed.get("ftp", {}).get("greeting") == "ready":
+        observed["ftp_setup"] = {"status": "ready", "action": "none", "ftp": observed["ftp"]}
+        return observed
+    from adapters.ps5 import ftpsrv
+    result = ftpsrv.ensure(addr, deadline, cancel, directory=directory, opener=opener)
+    observed["ftp_setup"] = result
+    if result.get("status") == "ready" and result.get("ftp"):
+        observed["ftp"] = result["ftp"]
+        observed["network"] = "response"
+    return observed
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Read-only status, not a crash test")
+    parser = argparse.ArgumentParser(description="PS5 service diagnostics; optionally enable FTP")
     parser.add_argument("--profile")
+    parser.add_argument("--auto-ftp", action="store_true", help="download and start official ftpsrv when FTP is not ready")
     parser.add_argument("address", nargs="?", choices=["-"])
     args = parser.parse_args(argv)
     if args.profile and args.address:
         parser.error("use one target only")
     args.action = "status"
-    reply = devices.check(args, lambda addr: services(addr, time.monotonic() + 10))
+    probe = (lambda addr: connect_services(addr, time.monotonic() + 35)) if args.auto_ftp else (lambda addr: services(addr, time.monotonic() + 10))
+    reply = devices.check(args, probe)
     print(json.dumps(reply, separators=(",", ":")))
     return 0 if reply["ok"] else 1
 

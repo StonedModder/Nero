@@ -187,25 +187,24 @@ class Health(unittest.TestCase):
     def test_release_metadata(self):
         from adapters.ps5 import versions
 
+        def body(tag):
+            asset = {
+                "name": "ftpsrv-ps5.elf", "size": 123,
+                "digest": "sha256:" + "a" * 64,
+                "browser_download_url": "https://github.com/ps5-payload-dev/ftpsrv/releases/download/" + tag + "/ftpsrv-ps5.elf",
+            }
+            return json.dumps({"tag_name": tag, "draft": False, "prerelease": False, "assets": [asset]}).encode()
+
         with patch.object(versions, "HTTPSConnection") as web:
             response = web.return_value.getresponse.return_value
             response.status = 200
-            for tag, want in [
-                ("v1.2.3", "v1.2.3"),
-                ("v1.2", "v1.2"),
-                ("arbitrary", None),
-                ("v1.2-rc1", None),
-            ]:
-                response.read.return_value = json.dumps(
-                    {"tag_name": tag, "draft": False, "prerelease": False}
-                ).encode()
+            for tag, want in [("v1.2.3", "v1.2.3"), ("v1.2", "v1.2"), ("arbitrary", None), ("v1.2-rc1", None)]:
+                response.read.return_value = body(tag)
                 self.assertEqual(versions.latest(), want)
-            response.read.return_value = (
-                b'{"tag_name":"v1.2","draft":false,"prerelease":true}'
-            )
+            response.read.return_value = b'{"tag_name":"v1.2","draft":false,"prerelease":true}'
             self.assertIsNone(versions.latest())
             response.status = 302
             self.assertIsNone(versions.latest())
             web.return_value.request.side_effect = TimeoutError()
             self.assertIsNone(versions.latest())
-            web.return_value.close.assert_called()
+            self.assertTrue(web.return_value.close.called)

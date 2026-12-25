@@ -20,6 +20,9 @@ adapters/local_app.py
 adapters/presence.py
 adapters/ps5/discovery.py
 adapters/ps5/versions.py
+adapters/ps5/ftpsrv.py
+adapters/ps5/apps.py
+adapters/ps5/appctl.c
 adapters/ps5/screenshot.py
 adapters/ps5/transport.py
 adapters/title_export.py
@@ -76,6 +79,8 @@ tests/capture/test_display.py
 tests/capture/test_video_pair.py
 tests/capture/test_presence.py
 tests/capture/test_health.py
+tests/capture/test_ftpsrv.py
+tests/capture/test_apps.py
 tests/capture/test_screenshot.py
 tests/clients/compare.py
 tests/clients/test_clients.py

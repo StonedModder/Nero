@@ -1,11 +1,10 @@
 """Named local addresses for one directed status check. Never credentials or pairing."""
 
 import os
-from pathlib import Path
 import re
 import stat
 import sys
-
+from pathlib import Path
 
 _NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _RESERVED = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
@@ -52,6 +51,22 @@ def _read(path):
     if not re.fullmatch(rb"[0-9.]{7,15}\n", data):
         raise ValueError
     return data[:-1].decode("ascii")
+
+
+def resolve(args):
+    """Resolve one saved profile or stdin address for a directed action."""
+    if getattr(args, "address", None) == "-":
+        address = sys.stdin.readline(32).rstrip("\r\n")
+        if not re.fullmatch(r"[0-9.]{7,15}", address):
+            raise ValueError
+        return address
+    if getattr(args, "address", None) is not None:
+        raise ValueError
+    home = _store()
+    name = getattr(args, "profile", None)
+    if not _NAME.fullmatch(name or "") or _RESERVED.fullmatch(name or ""):
+        raise ValueError
+    return _read(home / (name + ".nero"))
 
 
 def check(args, probe):

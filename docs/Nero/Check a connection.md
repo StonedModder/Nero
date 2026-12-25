@@ -45,14 +45,23 @@ py -3 -IB cli\nero.py device status -
 
 ## Check PS5 services separately
 
-In Command Prompt, run `py -3 -IB cli\nero.py device connect -` and type the private address on the next line. For a saved console, use `py -3 -IB cli\nero.py device connect --profile living-room`. You can also use `NeroTools\cli\nero.py` after installation. This check does not sign in, press buttons, write files or start services.
+In Command Prompt, run `py -3 -IB cli\nero.py device connect -` and type the private address on the next line. For a saved console, use `py -3 -IB cli\nero.py device connect --profile living-room`. You can also use `NeroTools\cli\nero.py` after installation. The check does not sign in or press buttons. When no FTP greeting is present, it fetches the latest stable official `ftpsrv-ps5.elf`, verifies the release digest, and sends it to the loader on port 9021. Add `--no-auto-ftp` to skip that recovery step.
 
 - `status` and `ok` describe discovery only. `network: response` means at least one network reply, even a refused connection.
 - Nero checks port 2121 first. If the greeting is missing or invalid, it tries 2120 within the same time limit. Only `ftp.greeting: ready` identifies a responding FTP service. Read `ftp.port` for the port and `ftp.other` for the other attempt, if any. If neither is ready, no service was selected.
 - `accepted` followed by a greeting timeout means something answered but did not finish the FTP greeting. Check the existing service before trying again. Do not assume the console froze or start a second copy.
 - `app.connect: accepted` means a socket opened. For a title check, look for a fresh picture and the correct running build. This command leaves `screen` and `title` unknown.
 
-**Check the upstream version (optional).** `py -3 -IB cli\nero.py device ftpsrv-version` contacts GitHub, not your console. `latest` is the stable release tag, not the installed version. If it is `null`, the lookup failed. You can still run the local checks. Nero does not download or start a server.
+**Check the upstream version (optional).** `py -3 -IB cli\nero.py device ftpsrv-version` contacts GitHub, not your console. `latest` is the stable release tag, not the installed version. If it is `null`, the lookup failed. `device connect` performs the download and start automatically when the loader is reachable; use `--no-auto-ftp` for a read-only check.
+
+## Check, verify or stop the running PS5 app
+
+ShadowMount Plus writes a lifecycle line such as `[GAME] started: PPSA12849 pid=123 app_id=0x12345678` to its debug log. Nero reads that bounded log over the local ShadowMount API (port 10101) and uses a small app-control payload (port 9114) for the live running title.
+
+1. Build `nero-appctl.elf` from `adapters/ps5/appctl.c` with the PS5 payload SDK and copy it to `%USERPROFILE%\.nero-devices\nero-appctl.elf` (or set `NERO_APPCTL_ELF`). Load it with `py -3 -IB cli\nero.py device app load -` or let `device app kill` load the cached copy.
+2. Run `py -3 -IB cli\nero.py device app status --profile living-room`. `OK none` means no big app is running; otherwise look for `title` and `app_id`.
+3. After launching your title, run `py -3 -IB cli\nero.py device app verify-launch PPSA12849 --profile living-room`. Look for `state: started` and `running: true`; `exit_observed: true` reports that the title exited soon after the launch line.
+4. Run `py -3 -IB cli\nero.py device app kill PPSA12849 --profile living-room`. It refuses a different or unknown title. `state: closed` with `verified: true` means the follow-up check no longer sees that title; `unconfirmed` means the request was sent but closure was not proven.
 
 ## See pictures from the running PC app
 

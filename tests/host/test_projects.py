@@ -183,7 +183,7 @@ class Projects(unittest.TestCase):
             if os.environ.get("NERO_REQUIRE_LINKS") == "1":
                 self.fail("This test run requires a filesystem with real symlinks")
             # exFAT cannot create links. Simulate only the filesystem flag here;
-            # CI requires the real file and directory operations below.
+            # Strict local runs require real file and directory operations below.
             print(
                 "Simulated symlink and junction flags (no local link support)",
                 file=sys.stderr,

@@ -3,9 +3,9 @@
 import argparse
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,7 +120,29 @@ def main(argv=None):
     selection = connect.add_mutually_exclusive_group()
     selection.add_argument("address", choices=["-"], nargs="?", help="- for stdin, omit for saved console")
     selection.add_argument("--profile", help="select a saved console by name")
+    connect.add_argument("--no-auto-ftp", action="store_true", help="only check services; do not install or start ftpsrv")
     commands.add_parser("ftpsrv-version", help="ask GitHub for the latest stable release tag only")
+    apps = commands.add_parser("app", help="observe ShadowMount lifecycle or kill an exact PS5 title")
+    app_commands = apps.add_subparsers(dest="app_action", required=True)
+    for app_action, app_help in (
+        ("status", "report the running big app"),
+        ("kill", "stop the running big app only when the exact title matches"),
+        ("verify-launch", "wait for a new ShadowMount launch line for a title"),
+        ("load", "load nero-appctl.elf through the loader when app control is unavailable"),
+    ):
+        app_parser = app_commands.add_parser(app_action, help=app_help)
+        if app_action in ("kill", "verify-launch"):
+            app_parser.add_argument("title", help="exact nine-character PS5 title ID (for example PPSA12849)")
+        app_target = app_parser.add_mutually_exclusive_group()
+        app_target.add_argument("address", metavar="ADDRESS", nargs="?", choices=["-"],
+                                help="local IPv4 address or - for stdin; omit for saved console")
+        app_target.add_argument("--profile", help="select one saved console by name")
+        if app_action == "verify-launch":
+            app_parser.add_argument("--timeout-ms", type=int, default=20000, help="1000 to 120000")
+        if app_action == "load":
+            app_parser.add_argument("--payload", type=Path, help="path to nero-appctl.elf")
+        if app_action == "kill":
+            app_parser.add_argument("--timeout-ms", type=int, default=8000, help="1000 to 60000")
     add = commands.add_parser("add", help="check and save a local address without pairing",
                               description="Check one PS5 before saving its local address. Does not pair.")
     add.add_argument("profile", metavar="NAME", help="short name such as living-room")
@@ -174,6 +196,32 @@ def main(argv=None):
                 if not demo.is_file():
                     raise projects.Error("Run the PC walkthrough from the full source preview in Ubuntu.")
                 result = bundled(demo).run(args.evidence)
+            case "device" if args.action == "app":
+                sys.path.insert(0, str(ROOT))
+                try:
+                    control = bundled(ROOT / "adapters/ps5/apps.py")
+                    address = bundled(ROOT / "host/devices.py").resolve(args)
+                    if args.app_action == "status":
+                        result = control.ensure_appctl(address) if not getattr(args, "no_load", False) else control.appctl_status(address)
+                        if result.get("ok") and result.get("state") == "ready":
+                            result = control.appctl_status(address)
+                    elif args.app_action == "kill":
+                        if not 1000 <= args.timeout_ms <= 60000:
+                            raise projects.Error("timeout_ms must be between 1000 and 60000")
+                        ready = control.ensure_appctl(address)
+                        result = control.kill_app(address, args.title, args.timeout_ms / 1000) if ready.get("ok") else ready
+                    elif args.app_action == "verify-launch":
+                        if not 1000 <= args.timeout_ms <= 120000:
+                            raise projects.Error("timeout_ms must be between 1000 and 120000")
+                        result = control.verify_launch(address, args.title, args.timeout_ms / 1000)
+                    else:
+                        result = control.ensure_appctl(address, payload=args.payload)
+                except (ValueError, OSError):
+                    result = {"ok": False, "error": "check_console_profile"}
+                finally:
+                    sys.path.pop(0)
+                print(json.dumps(result, separators=(",", ":")))
+                return 0 if result.get("ok") else 1
             case "device" if args.action == "ftpsrv-version":
                 tag = bundled(ROOT / "adapters/ps5/versions.py").latest()
                 print(json.dumps({"ok": bool(tag), "latest": tag}, separators=(",", ":")))
@@ -182,9 +230,10 @@ def main(argv=None):
                 sys.path.insert(0, str(ROOT))
                 try:
                     discovery = bundled(ROOT / "adapters/ps5/discovery.py")
-                    if args.profile is not None:
-                        return discovery.main(["--profile", args.profile])
-                    return discovery.main(["-"] if args.address else [])
+                    options = ["--profile", args.profile] if args.profile is not None else (["-"] if args.address else [])
+                    if not args.no_auto_ftp:
+                        options.append("--auto-ftp")
+                    return discovery.main(options)
                 finally:
                     sys.path.pop(0)
             case "device":

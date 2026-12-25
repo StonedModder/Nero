@@ -86,6 +86,14 @@ class Wire(unittest.TestCase):
                     )
                 data.close.assert_called_once()
 
+    def test_multiline_greeting(self):
+        banner = b"220-Welcome to ftpsrv.elf running on pid 1\r\n220-Version: v0.23\r\n220 Service is ready\r\n"
+        for chunks in [(banner,), (b"220-Welcome\r\n", b"220-Version: v0.23\r\n", b"220 Service is ready\r\n"), (b"220-Welcome\r\n220-Ver", b"sion: v0.23\r\n220 Service is ready\r\n")]:
+            ftp = self.client(*chunks)
+            self.assertTrue(ftp._pending == b"")
+        with self.assertRaises(Failure):
+            self.client(b"220-Welcome\r\n220 Missing CR\n")
+
     def test_refuse_bad_banner_or_buffered_overflow(self):
         for reply in (b"421 Busy\r\n", b"220 Fake\n", b"2200 Bad\r\n"):
             with self.assertRaises(Failure):

@@ -129,12 +129,26 @@ class Ftp:
 
     def _read_reply(self):
         # A preliminary 150 releases the data transfer. Do not wait for 226 yet.
-        line, self._pending = recv_line(
-            self.sock, self.clock, limit=1024, first=self._pending
-        )
-        if not re.fullmatch(rb"[1-5][0-9]{2} [^\r\n]*\r", line):
-            raise lifecycle.Failure("invalid")
-        return line.decode("utf-8", "replace")
+        # Multi-line replies begin with "XYZ-" and finish on a line starting
+        # with the same code and a space, as ftpsrv's 220 banner does.
+        code = None
+        for _ in range(32):
+            line, self._pending = recv_line(
+                self.sock, self.clock, limit=1024, first=self._pending
+            )
+            if code is None:
+                match = re.fullmatch(rb"([1-5][0-9]{2})([ -])[^\r\n]*\r", line)
+                if not match:
+                    raise lifecycle.Failure("invalid")
+                code = match.group(1)
+                if match.group(2) == b" ":
+                    return line.decode("utf-8", "replace")
+            else:
+                if not re.fullmatch(rb"[^\r\n\x00]*\r", line):
+                    raise lifecycle.Failure("invalid")
+                if line.startswith(code + b" "):
+                    return line.decode("utf-8", "replace")
+        raise lifecycle.Failure("invalid")
 
     def command(self, line):
         if any(c in line for c in "\r\n\0"):
