@@ -44,3 +44,19 @@ Future proposals include richer frame filtering, incremental log cursors and add
 ## Scope of the interface
 
 The JSON file is an interface inventory, not a complete wire schema. The example is a status envelope. Capture, input and logs require separately validated operation arguments before implementation. They stay unavailable until negotiated. Bind frames to the active application, session and build. Never treat a host fixture as a hardware observation.
+
+## Project lifecycle v1
+
+`integration/lifecycle.py` is the common CLI and MCP implementation. A trusted caller binds a target, project name, complete artifact SHA-256 and an already authorized adapter. Each binding owns exactly one selected app. A provider must scope its observations and updates to that app and device, enforce cancellation and deadlines, and implement bounded abort. A physical provider additionally requires authenticated pairing, an exclusive hardware lease, input release and recovery. Never derive those permissions from a picture, discovery reply or tool argument.
+
+The adapter reports `status`, `install`, `launch` and `stop` independently. Without status it cannot bind. Without both launch and stop, the session offers neither. The core derives restart by confirming stop before starting a new instance. Requests are serialized. A successful write alone is not evidence. After a change, independently observe the full build identity and expected state, with a fresh instance tag for a launch. A process observed running does not prove a usable screen or a responsive UI. Verify those separately. No state-changing retry after an uncertain write: abort, close the session and inspect the target.
+
+`adapters/local_app.py` is the PC implementation. From a **trusted local project directory**, supply the digest of your own reviewed PC build at startup. The CLI and MCP server use the same directory, history, source and binary checks. Install stages up to 64 MiB in a fresh temporary directory. Launch uses no shell or user arguments. Stop closes stdin before terminating an unresponsive direct child. The PC lease expires each child after five minutes. Temporary staging is not an OS sandbox: only run trusted foreground apps. Desktop descendants or background services are outside this contract. A CLI sequence runs at most 16 actions, then disposes the lease. Its `states` are observations before teardown, `closed` reports successful cleanup, and build prefixes are for display only.
+
+Start the optional MCP session with `python -IB /path/to/Nero/mcp/server.py --host-project-sha256 FULL_SHA256` in that project. Only the `app` tool is advertised there. The normal server stays unbound. An embedded trusted host can instead call `serve(Lifecycle(binding, provider))` inside its own authorized lease and close the lease on exit. No console driver ships with this preview.
+
+```json
+{"name":"app","arguments":{"action":"status","timeout_ms":3000}}
+```
+
+`action` is one of status, install, launch, restart or stop as advertised. Optional `version` is 1, `timeout_ms` is 1–5000. Use the last `revision` as `if_revision` for an inexpensive status check or a guarded write. An unchanged reply applies only to that exact revision in the same session. A changed status returns a fresh observation. A stale write is rejected without changing the app. On `busy` check status again. On `reconnect_required` or `cleanup_unconfirmed` close the connection and check the local app before starting another session. Never send file paths, hashes, addresses or process IDs as tool arguments.

@@ -68,6 +68,30 @@ If you get an empty picture, check the spelling of the theme and the buttons. On
 
 **To make it yours:** edit a copy of the example. Use up to 11 characters per title or item and 30 per hint. Stick to English letters, numbers, spaces, periods, dashes and slashes. Keep each label nonempty. Rebuild after editing. The menu needs three items. A white bar and arrow show the selection without relying on color. Leave `still` at 1 for a fixed scene. In Star Trail, `reduce_motion` stops decorative movement. `NeroEvents` can notify an app of selections, errors and pickups. Setting `muted` to 1 turns off those notifications without disabling buttons. No sound recordings are included.
 
+## Start and stop your own PC build
+
+Use a project you made and trust. This runs your program with your normal PC permissions. It does not install anything on a console. A matching build number checks the copy, not whether its code is safe.
+
+1. Finish [[Set up Nero]]. Open PowerShell in the original Nero folder. Pick a new project name if `Lantern` already exists.
+2. Create a menu and build it. The last word of the build message is a 64-character code that identifies your program.
+
+```powershell
+py -3 -IB NeroTools/cli/nero.py init Lantern --template menu
+cd Lantern
+py -3 -IB ../NeroTools/cli/nero.py build
+```
+
+3. Paste that full code when asked. Do not use a code from another project or a downloaded program.
+
+```powershell
+$build = Read-Host 'Paste the full code from your build'
+py -3 -IB ../NeroTools/cli/nero.py app --host --sha256 $build status install launch restart stop
+```
+
+4. Look for `"states":["absent","installed","running","running","stopped"]` and `"closed":true`. This checks the program in the background, not a window. The temporary copy and its settings go away when the command ends. Your project stays. Short programs may show `exited` instead of `running`.
+
+If the code is rejected, check the folder name, rebuild and use the new code. If closing fails, check your PC before trying again. Do not start a second copy. Type `cd ..` to return to the Nero folder. For a visual example, see [[App pictures]].
+
 ## Update or remove Nero
 
 Use [[Set up Nero]] to remove the tools only when finished. Keep your own projects and any backups. Extract a newer preview into a **new** folder, then repeat setup there. Do not overwrite an old project.
