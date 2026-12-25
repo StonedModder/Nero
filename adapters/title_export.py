@@ -200,6 +200,18 @@ def _readback(path, check, expected):
     require(inventory(path, check) == expected, 'destination_conflict')
 
 
+def _recheck(source, check, expected):
+    # The exporter may have written a new revision during copy or readback.
+    # A pinned digest belongs to the exact source, not only the scratch tree.
+    try:
+        current = inventory(source, check)
+    except (Refused, OSError) as exc:
+        if isinstance(exc, Refused) and str(exc) in ('timeout', 'cancelled'):
+            raise
+        raise Refused('source_changed') from None
+    require(current == expected, 'source_changed')
+
+
 def _transfer(source, parent, target, expected, check, bound):
     # Temporary tree stays outside the library. Never delete or update a final title.
     scratch = Path(tempfile.mkdtemp(dir=parent, prefix='.nero-'))
@@ -207,6 +219,8 @@ def _transfer(source, parent, target, expected, check, bound):
     try:
         require(inventory(source, check, scratch) == expected, 'source_changed')
         _readback(scratch, check, expected)
+        bound()
+        _recheck(source, check, expected)
         require(_directory(scratch) == original, 'destination_changed')
         bound()
         check()
@@ -299,6 +313,8 @@ class Title:
                 present = False
             else:
                 _readback(target, check, info)
+                self._bound()
+                _recheck(source, check, info)
                 present = True
             if not present and action != 'status':
                 _transfer(source, self.inbox[0], target, info, check, self._bound)

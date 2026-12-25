@@ -207,6 +207,30 @@ class Transfer(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assertEqual(list(self.inbox.iterdir()), [self.library])
 
+    def test_source_changes_after_scratch_readback(self):
+        original = export._readback
+        def changed(path, check, expected):
+            original(path, check, expected)
+            if path.parent == self.inbox:
+                (self.source / 'Game data/table').write_bytes(b'abc' * 450000)
+        with patch.object(export, '_readback', changed):
+            result = call(self.session, 'stage')
+        self.assertEqual(result.get('error'), 'source_changed', result)
+        self.assertFalse(self.target.exists())
+        self.assertEqual(list(self.inbox.iterdir()), [self.library])
+
+    def test_changed_source_does_not_reuse_existing_confirmation(self):
+        status = call(self.session, 'stage')
+        self.assertTrue(status['ok'], status)
+        original = export._readback
+        def changed(path, check, expected):
+            original(path, check, expected)
+            (self.source / 'sce_sys/param.json').unlink()
+        with patch.object(export, '_readback', changed):
+            result = call(self.session, if_revision=status['revision'])
+        self.assertEqual(result.get('error'), 'source_changed', result)
+        self.assertTrue((self.target / 'sce_sys/param.json').is_file())
+
     def test_scope_and_busy(self):
         for action in ('install', 'launch', 'stop', 'inspect', 'prepare'):
             self.assertEqual(call(self.session, action)['error'], 'unsupported')

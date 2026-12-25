@@ -139,6 +139,7 @@ Expect `absent` on a fresh library, then `staged` twice. An identical copy is re
 
 - `atomic_publish_unsupported`: use Windows Python on a Windows drive. In Ubuntu use a Linux filesystem for the inbox, not a Windows drive mounted in WSL. Nero will not risk replacing an existing directory.
 - `title_export_required`: select the complete export, not a build or ZIP. `check_folders`: check that the folders exist, including `library`, and that you can use them.
+- `source_changed`: wait for the build or export to finish. Keep that folder unchanged. Inspect it again and compare the new code with the one you intended to copy.
 - `wrong_digest` or `destination_conflict`: compare with your original copy. Keep the old version. Use a fresh inbox for a new build. If the copy was interrupted, run `status` before retrying.
 
 For a development connection, see [[Check a connection]].
