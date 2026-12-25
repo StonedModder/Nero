@@ -1,8 +1,9 @@
 /* PC GL readback test. This code is never linked into the target. */
 #define NERO_FRAME_SOURCE "host"
 #define NERO_G19 1
+#define NERO_DISPLAY_TAG 1
 #ifndef NERO_BUILD
-#define NERO_BUILD "host-gl-test"
+#define NERO_BUILD "746573742d676c31"
 #endif
 #define main nero_sdl_entry
 #include "../../demo/prospero.c"
@@ -18,6 +19,7 @@ static void check(DisplayGL *d, SDL_Window *w, const char *name)
     /* Rendering advances the on-screen frame number. Compare the same tick. */
     Nero expected = app;
     nero_render(&expected, reference);
+    assert(display_stamp(reference, expected.frame_id));
     assert(display_draw(d));
     assert(app.frame_id == expected.frame_id);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
@@ -40,7 +42,7 @@ static void check(DisplayGL *d, SDL_Window *w, const char *name)
         assert(fwrite(framebuffer + y*1920*3, 1, 1920*3, f) == 1920*3);
     assert(fclose(f) == 0);
     assert(display_present(d, w));
-    printf("PASS %s: 1920x1080 exact; frame=%u\n",name,(unsigned)app.frame_id);
+    printf("PASS %s: 1920x1080 exact; frame=%u\n",name,(unsigned)expected.frame_id);
 }
 
 int main(void)

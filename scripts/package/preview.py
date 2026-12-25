@@ -14,6 +14,7 @@ MEDIA = "media/counter.png"
 COUNTER_SHA = "08a7005db7c80dd3b340ba311b2af1e29b43780216e07d36ad6611fa3ae457fa"
 INCLUDE = """README.md
 adapters/controls.py
+adapters/display.py
 adapters/frames.py
 adapters/presence.py
 cli/nero.py
@@ -61,6 +62,7 @@ tests/bridge/check_channel.py
 tests/bridge/check_stdio.py
 tests/bridge/test_guard.c
 tests/capture/test_capture.py
+tests/capture/test_display.py
 tests/capture/test_presence.py
 tests/clients/compare.py
 tests/clients/test_clients.py

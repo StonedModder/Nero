@@ -45,7 +45,7 @@ def build(sdk, destination):
     binary = out / 'nero.elf'
     run(cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wl,--build-id=sha1',
         '-Wl,--strip-debug',
-        f'-DNERO_BUILD="{identity}"', '-DNERO_G19=1', '-I', gl / 'include',
+        f'-DNERO_BUILD="{identity}"', '-DNERO_G19=1', '-DNERO_DISPLAY_TAG=1', '-I', gl / 'include',
         '-I', sdl / 'include/SDL2', '-I', sdl / 'include',
         ROOT / 'native/nero.c', ROOT / 'demo/prospero.c', '-o', binary,
         libs[0], '-lScePad', '-lSceUserService', libs[1], gl / 'lib/libSceAgc.so',
