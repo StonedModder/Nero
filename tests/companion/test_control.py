@@ -1,3 +1,4 @@
+import asyncio
 import socket
 import threading
 import unittest
@@ -205,6 +206,7 @@ class ControlTests(unittest.TestCase):
         self.control.resume("guide", owned=True)
         self.assertEqual(self.control.mode, "guide")
         self.assertEqual(self.queue.held, [])
+
         with self.assertRaises(ValueError):
             self.control.resume("act", owned=True)
 
@@ -269,6 +271,139 @@ class ControlTests(unittest.TestCase):
         self.enable(2)
         self.control.act("up", 100)
         self.assertEqual(self.queue.pending, [("up", 100)])
+
+    def test_cancelled_press_cleans_up_before_propagating(self):
+        cancellation = asyncio.CancelledError("Press interrupted")
+
+        def cancelled_press(button, hold_ms):
+            self.queue.press(button, hold_ms)
+            if button == "right":
+                raise cancellation
+
+        self.control = Control(cancelled_press, self.queue.release)
+        self.enable()
+        self.control.act("cross", Control.MAX_HOLD_MS)
+        self.queue.start_hold()
+        self.control.observe(2)
+
+        with self.assertRaises(asyncio.CancelledError) as caught:
+            self.control.act("right", 100)
+
+        self.assertIs(caught.exception, cancellation)
+        self.assertEqual(self.control.mode, "watch")
+        self.assertEqual(self.queue.pending, [])
+        self.assertEqual(self.queue.held, [])
+        self.assertEqual(self.queue.releases, 1)
+        with self.assertRaises(ValueError):
+            self.control.resume("act", owned=True)
+        with self.assertRaises(ValueError):
+            self.control.observe(2)
+        self.control.observe(3)
+        with self.assertRaises(ValueError):
+            self.control.act("circle", 100)
+        self.control.resume("act", owned=True)
+        self.control.act("circle", 100)
+        self.assertEqual(self.queue.pending, [("circle", 100)])
+
+    def test_cancelled_release_disables_session_permanently(self):
+        cancellation = asyncio.CancelledError("Release interrupted")
+
+        def cancelled_release():
+            self.queue.releases += 1
+            raise cancellation
+
+        self.control = Control(self.queue.press, cancelled_release)
+        self.enable()
+        self.control.act("cross", Control.MAX_HOLD_MS)
+        self.queue.start_hold()
+
+        with self.assertRaises(asyncio.CancelledError) as caught:
+            self.control.takeover()
+
+        self.assertIs(caught.exception, cancellation)
+        self.assertEqual(self.control.mode, "watch")
+        self.assertEqual(self.queue.releases, 1)
+        self.assertEqual(self.queue.held, [("cross", Control.MAX_HOLD_MS)])
+        with self.assertRaises(ValueError):
+            self.control.observe(2)
+        with self.assertRaises(ValueError):
+            self.control.resume("act", owned=True)
+        with self.assertRaises(ValueError):
+            self.control.act("circle", 100)
+        self.control.disconnect()
+        self.assertEqual(self.queue.releases, 1)
+
+    def test_cancelled_press_preserves_cancellation_when_release_fails(self):
+        cancellation = asyncio.CancelledError("Press interrupted")
+
+        def cancelled_press(button, hold_ms):
+            self.queue.press(button, hold_ms)
+            raise cancellation
+
+        self.control = Control(cancelled_press, self.queue.release)
+        self.queue.fail_release = True
+        self.enable()
+
+        with self.assertRaises(asyncio.CancelledError) as caught:
+            self.control.act("up", 100)
+
+        self.assertIs(caught.exception, cancellation)
+        self.assertIsInstance(caught.exception.__cause__, ValueError)
+        self.assertEqual(self.control.mode, "watch")
+        self.assertEqual(self.queue.releases, 1)
+        self.assertEqual(self.queue.pending, [])
+        self.queue.fail_release = False
+        with self.assertRaises(ValueError):
+            self.control.observe(2)
+        with self.assertRaises(ValueError):
+            self.control.resume("act", owned=True)
+
+    def test_cancelled_cleanup_after_enqueue_failure_is_terminal(self):
+        cancellation = asyncio.CancelledError("Cleanup interrupted")
+
+        def cancelled_release():
+            self.queue.release()
+            raise cancellation
+
+        self.control = Control(self.queue.press, cancelled_release)
+        self.queue.fail_press = True
+        self.enable()
+
+        with self.assertRaises(asyncio.CancelledError) as caught:
+            self.control.act("left", 100)
+
+        self.assertIs(caught.exception, cancellation)
+        self.assertEqual(self.control.mode, "watch")
+        self.assertEqual(self.queue.pending, [])
+        self.assertEqual(self.queue.releases, 1)
+        self.queue.fail_press = False
+        with self.assertRaises(ValueError):
+            self.control.observe(2)
+        with self.assertRaises(ValueError):
+            self.control.resume("act", owned=True)
+
+    def test_cancelled_release_during_disconnect_remains_terminal(self):
+        def cancelled_release():
+            self.queue.release()
+            raise asyncio.CancelledError
+
+        self.control = Control(self.queue.press, cancelled_release)
+        self.enable()
+        self.control.act("down", 5000)
+        self.queue.start_hold()
+
+        with self.assertRaises(asyncio.CancelledError):
+            self.control.disconnect()
+
+        self.assertEqual(self.control.mode, "watch")
+        self.assertEqual(self.queue.held, [])
+        self.assertEqual(self.queue.releases, 1)
+        self.control.disconnect()
+        self.assertEqual(self.queue.releases, 1)
+        with self.assertRaises(ValueError):
+            self.control.observe(2)
+        with self.assertRaises(ValueError):
+            self.control.resume("act", owned=True)
 
     def test_release_failure_permanently_disables_session(self):
         self.enable()

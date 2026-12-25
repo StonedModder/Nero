@@ -90,8 +90,12 @@ If a controller assignment prompt appears, take over immediately. Do not guess a
 
 A denied command raises `ValueError`. Check the mode, ownership and observation sequence. Supported buttons are `up`, `down`, `left`, `right`, `cross` and `circle`. Holds must be whole milliseconds from 1 through 10,000.
 
-If a press fails, check that input was cancelled before resuming. If release fails, keep automation stopped and verify the input state independently. A **watch** mode alone does not prove that a failed release succeeded.
+If a press fails or is cancelled, Nero switches to **watch** and attempts to release all its queued and held inputs. This includes a press that the host accepted just before cancellation. Check that cleanup succeeded before following the recovery steps above.
 
-A failed release or a disconnect disables that control session permanently. Create a new session only after cleanup and ownership are confirmed.
+If the host uses `asyncio`, a callback's `CancelledError` propagates to the caller. Do not treat cancellation as a successful press or automatically retry it.
+
+**A failed or cancelled release permanently disables the session.** Keep automation stopped and verify the input state independently. A **watch** mode alone does not prove that a release succeeded. Clear any remaining Nero-owned inputs through the host without disturbing other controllers.
+
+After a failed release or a disconnect, create a new session only after cleanup and ownership are confirmed.
 
 [Start Here](Start%20Here.md)

@@ -64,8 +64,11 @@ class Control:
         self._in_callback = True
         try:
             self._release()
-        except Exception as exc:
+        except BaseException as exc:
+            # An interrupted release cannot establish that input is safe.
             self._closed = True
+            if not isinstance(exc, Exception):
+                raise
             raise ValueError("Input release failed; control is disabled") from exc
         finally:
             self._in_callback = False
@@ -103,9 +106,16 @@ class Control:
             self._in_callback = True
             try:
                 self._press(button, hold_ms)
-            except Exception as exc:
-                self._in_callback = False
-                self._halt()
+            except BaseException as exc:
+                # The host may have accepted input before raising cancellation.
+                try:
+                    self._halt()
+                except Exception as release_error:
+                    if not isinstance(exc, Exception):
+                        raise exc from release_error
+                    raise
+                if not isinstance(exc, Exception):
+                    raise
                 raise ValueError("Input enqueue failed; control halted") from exc
             finally:
                 self._in_callback = False
