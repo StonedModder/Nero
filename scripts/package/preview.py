@@ -18,6 +18,7 @@ adapters/display.py
 adapters/frames.py
 adapters/local_app.py
 adapters/presence.py
+adapters/title_export.py
 cli/nero.py
 contracts/v1.json
 demo/build_prospero.py
@@ -75,6 +76,7 @@ tests/host/test_device_cli.py
 tests/host/test_walkthrough.py
 tests/integration/check_loop.py
 tests/integration/test_lifecycle.py
+tests/integration/test_title_export.py
 tests/integration/test_session.py
 tests/integration/view.c
 tests/mcp/test_protocol.py

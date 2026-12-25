@@ -147,6 +147,18 @@ def main(argv):
     if not argv:
         serve()
         return
+    if len(argv) == 5 and argv[0] == '--title-inbox':
+        import importlib.util
+        path = Path(__file__).resolve().parents[1] / 'adapters/title_export.py'
+        spec = importlib.util.spec_from_file_location('nero_title', path)
+        adapter = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(adapter)
+            title = adapter.Title(*argv[1:])
+        except Exception:
+            raise SystemExit('Check title export, private inbox/library, title ID and full folder hash.') from None
+        serve(title)
+        return
     if len(argv) == 3 and argv[0] == '--display-pair':
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         try:
@@ -171,6 +183,7 @@ def main(argv):
         return
     if argv in (['-h'], ['--help']):
         print('Usage: server.py [--doctor | --request JSON | --host-project-sha256 HASH | --display-pair FIRST SECOND]')
+        print('--title-inbox SOURCE INBOX TITLE SHA256: verify/stage one pinned export, no console control.')
         print('--display-pair: compare two local P6 pictures. No control or live capture.')
         print('--host-project-sha256: allow this trusted PC build only, in the current project.')
         print('No arguments: read MCP messages from standard input.')
