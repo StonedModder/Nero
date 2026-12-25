@@ -58,8 +58,10 @@ def shadowmount_log(addr, timeout=5):
         if response.status != 200 or len(body) > 300000:
             return {"ok": False, "error": "shadowmount_http"}
         data = json.loads(body)
-        content = data.get("content") if isinstance(data, dict) else None
-        total = data.get("total_bytes") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or data.get("status") != 0:
+            return {"ok": False, "error": "shadowmount_reply"}
+        content = data.get("content")
+        total = data.get("file_size", data.get("total_bytes"))
         if not isinstance(content, str) or len(content.encode("utf-8")) > 262144:
             return {"ok": False, "error": "shadowmount_reply"}
         if type(total) is not int or total < 0:

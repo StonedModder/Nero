@@ -86,6 +86,6 @@ Add `--previous ../earlier.jpg` to compare a pair. Nero can skip the preview whe
 | `mcp/`, `contracts/` | Editor tools and message formats |
 | `tests/`, `docs/` | Reproducible checks and offline guides |
 
-[Architecture](docs/ARCHITECTURE.md) · [Editor clients](docs/CLIENTS.md) · [Security](docs/SECURITY.md) · [Testing](docs/TESTING.md) · [Research](docs/RESEARCH.md)
+[Architecture](docs/ARCHITECTURE.md) · [Editor clients](docs/CLIENTS.md) · [Security](docs/SECURITY.md) · [Local checks](docs/TESTING.md) · [Research](docs/RESEARCH.md)
 
 Nero is independent and is not affiliated with or endorsed by Sony. Private use only. No redistribution license is granted.

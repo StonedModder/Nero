@@ -4,6 +4,22 @@
 
 This is a test specification. No host implementation, hardware behavior or product compatibility is verified here. Label each result host, simulated, hardware or unverified. Record revision, fixture identity, build hash, test case, expected result, observed result and evidence reference. An independent reviewer must repeat the checks from a clean checkout of the submitted revision. A failed assertion returns for correction with reproducible steps; submission alone is not a pass.
 
+## Local checks
+
+Run checks on this machine. Validation is local; hardware checks are separate and require the designated console.
+
+From the repository root on Linux or WSL with real symlink support:
+
+```sh
+NERO_REQUIRE_LINKS=1 python3 -B -m unittest discover -s tests/host -v
+```
+
+On Windows PowerShell (filesystem-dependent fallbacks stay explicit):
+
+```powershell
+py -3 -B -m unittest discover -s tests/host -v
+```
+
 ## Clean host setup
 
 Start with an empty temporary workspace and Python 3.12. Inventory prerequisites and count setup actions. Use unittest, mock toolchains, an in-memory app, synthetic screenshots and a controllable monotonic clock. Require neither network access nor an SDK for this suite. Exercise the CLI and MCP stdio frontends against identical requests and compare typed results. Check that diagnostics never corrupt protocol output.

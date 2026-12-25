@@ -37,7 +37,7 @@ class Connection:
 
 class Apps(unittest.TestCase):
     def test_shadowmount_log_parses_and_bounds(self):
-        response = Response(json.dumps({"content": "[GAME] started: PPSA12849 pid=1 app_id=0x12345678\n", "total_bytes": 59}).encode())
+        response = Response(json.dumps({"status": 0, "content": "[GAME] started: PPSA12849 pid=1 app_id=0x12345678\n", "file_size": 59, "returned_bytes": 59, "truncated": False}).encode())
         conn = Connection(response)
         with patch.object(apps.http.client, "HTTPConnection", return_value=conn):
             result = apps.shadowmount_log("10.0.0.2")
@@ -47,6 +47,9 @@ class Apps(unittest.TestCase):
         self.assertTrue(conn.closed)
         bad = Response(b"{}", 404)
         with patch.object(apps.http.client, "HTTPConnection", return_value=Connection(bad)):
+            self.assertFalse(apps.shadowmount_log("10.0.0.2")["ok"])
+        rejected = Response(b'{"status":1,"content":"","file_size":0}')
+        with patch.object(apps.http.client, "HTTPConnection", return_value=Connection(rejected)):
             self.assertFalse(apps.shadowmount_log("10.0.0.2")["ok"])
 
     def test_appctl_status_parse(self):

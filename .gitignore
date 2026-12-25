@@ -50,3 +50,16 @@ Thumbs.db
 /NeroTools/
 /counter-check*/
 /button-check*/
+
+# Generated tutorial projects, local device caches and editor state
+/first-menu/
+/my-app/
+.nero-devices/
+.zig-cache/
+zig-out/
+.idea/
+.vscode/
+Desktop.ini
+*.swp
+*.orig
+*.rej
