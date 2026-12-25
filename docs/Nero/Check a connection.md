@@ -43,6 +43,12 @@ py -3 -IB cli\nero.py device status -
 
 **No answer?** For `timeout` or `network_error`, check that your computer and console are on the same network and try once more. A timeout does not prove that the PS5 is off. For `invalid_address`, check the digits. Enter just the address, not a web link. For `invalid_reply`, verify the console address before trying again. The tool does not look for other devices.
 
+## Check PS5 services separately
+
+From the full source folder, run `py -3 -B -m adapters.ps5.discovery -` and enter the private address when prompted. Or use `--profile living-room` instead of `-` for a saved console. This checks one device without pressing buttons, starting services or writing files.
+
+Read `status` and `ok` as the console discovery result only. `network: response` means a network reply, even a refused connection. `app.connect: accepted` is a socket, not a running game. Only `ftp.greeting: ready` confirms the FTP greeting. If the connection was accepted but the greeting timed out, check the existing FTP service before opening another. A missed reply does not diagnose a freeze or crash. Use a fresh PS5 screenshot to see the screen and app evidence to check the title.
+
 ## See pictures from the running PC app
 
 Use Ubuntu with Python 3.12 or newer and the tools listed under **See the graphical example** in [[Make your first app]]. This check starts a separate copy of Star Trail on your computer. It does not use Remote Play or pair a PS5.
