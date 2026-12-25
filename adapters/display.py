@@ -1,4 +1,4 @@
-"""Read Star Trail's N1 stripe. No device access or trust decision."""
+"""Compare selected pictures or read Star Trail's N1 stripe. No device access or trust decision."""
 import binascii
 import hashlib
 import os
@@ -29,7 +29,7 @@ def _check_content(rgb, width, height):
         grid.append(band)
     for lines in (grid, zip(*grid)):
         if sum(max(line) - min(line) >= 22 for line in lines) < 3:
-            raise ValueError('Blank picture. Check the video source.')
+            raise ValueError('Blank or low-contrast scene. Use compare-display to check for dim detail.')
 
 
 def read_tag(rgb, width, height, expected_build):
@@ -66,8 +66,10 @@ def read_tag(rgb, width, height, expected_build):
             'rgb_sha256': hashlib.sha256(rgb).hexdigest()}
 
 
-def read_picture(path, build):
+def _read_rgb(path):
     path = Path(path).absolute()
+    if os.name == 'nt' and (path.drive.startswith('\\\\') or ':' in str(path)[2:]):
+        raise ValueError('Select local pictures without streams.')
     try:
         for part in (path, *path.parents):
             info = part.lstat()
@@ -86,7 +88,80 @@ def read_picture(path, build):
     header = PPM.match(data[:128])
     if not header or len(data) != info.st_size:
         raise ValueError('Expected one binary P6 picture with a maximum value of 255.')
-    return read_tag(data[header.end():], int(header[1]), int(header[2]), build)
+    return data[header.end():], int(header[1]), int(header[2])
+
+
+def read_picture(path, build):
+    return read_tag(*_read_rgb(path), build)
+
+
+def _signal(frame):
+    if frame.blank(2):
+        return 'flat'
+    level = sum(frame.rgb) / len(frame.rgb)
+    if level < 48:
+        return 'dim'
+    return 'bright' if level >= 208 else 'detail'
+
+
+class Review:
+    """Compare originals once. Only keep immutable thumbnails and measurements."""
+
+    def __init__(self, first, second):
+        from datetime import datetime, timezone
+        from adapters.frames import Frame
+
+        # Ordinals and ingest time are internal, not capture provenance.
+        when = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+        frames = []
+        for number, item in enumerate((first, second)):
+            if not isinstance(item, tuple) or len(item) != 3:
+                raise ValueError('Expected RGB bytes, width and height.')
+            rgb, width, height = item
+            if (type(width) is not int or type(height) is not int
+                    or not 480 <= width <= 3840 or width * 9 != height * 16):
+                raise ValueError('Use 16:9 pictures from 480 to 3840 pixels wide.')
+            frames.append(Frame(number, 'selected_pair', 'unknown', when, width, height, rgb))
+        self._changed = frames[0].compare(frames[1])
+        self._size = (frames[0].width, frames[0].height)
+        self._signals = tuple(_signal(f) for f in frames)
+        self._refs = tuple(f.sha256[:16] for f in frames)
+        self.previews = tuple(f.resize(480, 270) for f in frames)
+
+    @classmethod
+    def files(cls, first, second):
+        return cls(_read_rgb(first), _read_rgb(second))
+
+    def summary(self):
+        return {'ok': True, 'source': 'selected_pair', 'authenticated': False,
+                'live': False, 'size': list(self._size), 'signals': list(self._signals),
+                'changed_pixels': self._changed, 'refs': list(self._refs)}
+
+    @staticmethod
+    def tools():
+        return [{'name': 'display',
+                 'description': 'Compare two selected pictures. Optional preview. Not live or authenticated.',
+                 'inputSchema': {'type': 'object', 'additionalProperties': False,
+                                 'properties': {'image': {'type': 'string', 'enum': ['before', 'after']}}}}]
+
+    def dispatch(self, message, stop):
+        if (type(message) is not dict or set(message) - {'operation', 'version', 'image'}
+                or type(message.get('version')) is not int or message['version'] != 1
+                or message.get('operation') != 'display'
+                or ('image' in message and message['image'] not in ('before', 'after'))):
+            return {'ok': False, 'error': 'invalid'}, []
+        if stop.is_set():
+            return {'ok': False, 'error': 'cancelled'}, []
+        extra = []
+        if 'image' in message:
+            from base64 import b64encode
+            from integration.picture import png
+            preview = self.previews[0 if message['image'] == 'before' else 1]
+            extra.append({'type': 'image', 'mimeType': 'image/png',
+                          'data': b64encode(png(preview)).decode('ascii')})
+        if stop.is_set():
+            return {'ok': False, 'error': 'cancelled'}, []
+        return self.summary(), extra
 
 
 def compare(first, second, build):

@@ -59,4 +59,19 @@ For your own build, use the 16 characters beside `build` in your build result in
 
 If the strip is unclear, hide any overlays and capture again. If the number did not advance, check the order and take two new pictures a second apart.
 
+## Compare two pictures from any app
+
+You do not need the strip for this check. Use the two pictures from the PC check above, or your own local P6 pictures of the same size. Choose 16:9 pictures between 480 and 3840 pixels wide.
+
+1. In the Nero source folder in Ubuntu, run:
+
+```sh
+python3 -IB cli/nero.py compare-display ../display-check/menu.ppm ../display-check/settings.ppm
+```
+
+2. Check `changed_pixels`. The menu and settings example should give a number above zero. Zero means the files show the same pixels. It does not mean the app froze.
+3. Read `signals` in picture order. `dim` and `bright` describe dark and light scenes with some variation. `detail` is in between. `flat` means nearly one color. It does not prove the cable is unplugged.
+
+If you expected a change, check the input source and save two fresh pictures at the same resolution. The check does not identify the app, prove a live connection or send buttons.
+
 Next: [[Test a game]] · [[Start Here]]

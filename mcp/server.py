@@ -147,6 +147,15 @@ def main(argv):
     if not argv:
         serve()
         return
+    if len(argv) == 3 and argv[0] == '--display-pair':
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        try:
+            from adapters.display import Review
+            pair = Review.files(argv[1], argv[2])
+        except (ValueError, OSError, ImportError):
+            raise SystemExit('Check the source preview and two local 16:9 P6 pictures of equal size.') from None
+        serve(pair)
+        return
     if len(argv) == 2 and argv[0] == '--host-project-sha256':
         # Startup policy is outside tools/call. Never resolve imports from the project.
         import importlib.util
@@ -161,7 +170,8 @@ def main(argv):
             raise SystemExit('Check project, approved PC build and cleanup') from None
         return
     if argv in (['-h'], ['--help']):
-        print('Usage: server.py [--doctor | --request JSON | --host-project-sha256 HASH]')
+        print('Usage: server.py [--doctor | --request JSON | --host-project-sha256 HASH | --display-pair FIRST SECOND]')
+        print('--display-pair: compare two local P6 pictures. No control or live capture.')
         print('--host-project-sha256: allow this trusted PC build only, in the current project.')
         print('No arguments: read MCP messages from standard input.')
         print('--doctor: check this computer without touching a console.')
