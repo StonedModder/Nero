@@ -90,6 +90,10 @@ The computer demo reads one action per press. Other apps can read every held but
 
 If the check stops, first run the button check above. If that works, make sure the program and tests came from the same preview. Restart with a fresh folder. Don’t resend a press based on an old picture.
 
+## Read recent app events
+
+The native demo keeps its most recent 48 events. A connected development host can ask for a small batch starting at `cursor` 0. Use the **returned cursor** for the next batch until no events remain. A full page can end before the last event. Older entries drop out as new ones arrive, so keep a separate private record if you need the whole run. Start again at 0 after an app restart. Event messages confirm what the app reported, not what the screen showed.
+
 ## Check a PS5 screenshot from a saved file
 
 A **PS5 screen** picture includes system dialogs. An **app frame** shows only what the app drew. A screen picture cannot verify the running build, player number or a crash. Never share a picture that shows personal information.

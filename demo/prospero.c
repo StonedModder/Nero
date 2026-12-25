@@ -449,23 +449,28 @@ static void net_info(Uint32 now)
 
 static void net_logs(const char *args)
 {
-    char body[700];
-    unsigned cursor = 0, count = 0, total = net_event_at;
-    size_t size = 0;
-    if (sscanf(args, "%u", &cursor) == 1 && cursor <= total) {
-        if (total > NERO_NET_LOG && cursor < total - NERO_NET_LOG) cursor = total - NERO_NET_LOG;
-        size = (size_t)snprintf(body, sizeof body, "{\"ok\":true,\"cursor\":%u,\"events\":[", total);
-        for (unsigned i = cursor; i < total && count < 50; ++i, ++count) {
-            unsigned slot = i % NERO_NET_LOG;
-            size += (size_t)snprintf(body + size, sizeof body - size, "%s\"%s@%u\"",
-                                     count ? "," : "", net_events[slot].event, (unsigned)net_events[slot].ms);
-            if (size >= sizeof body - 32) break;
-        }
-        snprintf(body + size, sizeof body - size, "]}\n");
-        net_reply(body);
+    char body[700] = "{\"ok\":true,\"events\":[";
+    unsigned cursor = 0, total = net_event_at;
+    size_t size = strlen(body);
+    if (sscanf(args, "%u", &cursor) != 1 || cursor > total) {
+        net_reply("{\"ok\":false,\"error\":\"invalid\"}\n");
         return;
     }
-    net_reply("{\"ok\":false,\"error\":\"invalid\"}\n");
+    if (cursor < total - net_event_count) cursor = total - net_event_count;
+    unsigned first = cursor;
+    while (cursor < total) {
+        unsigned slot = cursor % NERO_NET_LOG;
+        /* Reserve the closing array, cursor, newline and NUL. Never advance
+         * past an event that did not fit into this page. */
+        int n = snprintf(body + size, sizeof body - size, "%s\"%s@%u\"",
+                         cursor == first ? "" : ",", net_events[slot].event,
+                         (unsigned)net_events[slot].ms);
+        if (n < 0 || (size_t)n + 32 > sizeof body - size) break;
+        size += (size_t)n;
+        ++cursor;
+    }
+    snprintf(body + size, sizeof body - size, "],\"cursor\":%u}\n", cursor);
+    net_reply(body);
 }
 
 static void net_tap(const char *args, Uint32 now)

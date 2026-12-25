@@ -1,4 +1,5 @@
 """Offline checks for the app-only channel. No outside connections."""
+import json
 import shlex
 import subprocess
 import sys
@@ -61,7 +62,7 @@ class AppChannelTests(unittest.TestCase):
             frames.changed_region(first, second, cell=0)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux SDL socket fixture")
-    def test_release_on_peer_close(self):
+    def test_peer_release_and_complete_event_pages(self):
         root = Path(__file__).resolve().parents[2]
         harness = r"""
 #define NERO_NET 1
@@ -101,6 +102,15 @@ int main(void) {
     net.taken = 3000;
     net_tap("0123456789abcdef 20 up", 3001);
     assert(net.want && !net.frame);
+    net_event_at = net_event_count = 0;
+    for (unsigned i = 0; i < 48; ++i) net_note(10000 + i, "heartbeat");
+    char cursor[16];
+    while (fgets(cursor, sizeof cursor, stdin)) {
+        net_logs(cursor);
+        assert(net.out_len && net.out_len < 700);
+        assert(fwrite(channel.packet, 1, net.out_len, stdout) == net.out_len);
+        fflush(stdout);
+    }
     return 0;
 }
 """
@@ -113,4 +123,14 @@ int main(void) {
                  "-x", "c", "-", "-o", exe, *shlex.split(flags)],
                 input=harness, text=True, cwd=tmp, check=True, timeout=60,
             )
-            subprocess.run([exe], check=True, cwd=tmp, timeout=10)
+            def page(cursor):
+                data = subprocess.check_output([exe], cwd=tmp, timeout=10, input=f"{cursor}\n", text=True)
+                return json.loads(data)
+
+            first = page(0)
+            second = page(first["cursor"])
+            self.assertEqual(first["events"] + second["events"],
+                             [f"heartbeat@{10000 + i}" for i in range(48)])
+            self.assertEqual(first["cursor"], len(first["events"]))
+            self.assertEqual(second["cursor"], 48)
+            self.assertEqual(page(48)["events"], [])
