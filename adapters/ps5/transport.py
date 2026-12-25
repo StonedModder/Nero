@@ -70,8 +70,11 @@ def send_all(sock, data, clock: Clock, *, cap=5.0):
         view = view[sent:]
 
 
-def recv_line(sock, clock: Clock, *, limit=MAX_LINE, cap=4.0):
-    data = bytearray()
+def recv_line(sock, clock: Clock, *, limit=MAX_LINE, cap=4.0, first=b""):
+    clock.check()
+    data = bytearray(first)
+    if len(first.partition(b"\n")[0]) > limit:
+        raise lifecycle.Failure("invalid")
     while b"\n" not in data:
         clock.check()
         sock.settimeout(clock.timeout(cap))
@@ -116,24 +119,26 @@ class Ftp:
 
     def __init__(self, address, port, deadline, cancel):
         self.sock, self.clock = connect_tcp(address, port, deadline, cancel, cap=4.0)
-        self._read_reply()  # banner
+        self._pending = b""
+        try:
+            if not self._read_reply().startswith("220 "):
+                raise lifecycle.Failure("unconfirmed")
+        except Exception:
+            self.sock.close()
+            raise
 
     def _read_reply(self):
-        line, _ = recv_line(self.sock, self.clock, limit=1024)
-        text = line.decode("utf-8", "replace")
-        if len(text) < 3 or not text[:3].isdigit():
+        # A preliminary 150 releases the data transfer. Do not wait for 226 yet.
+        line, self._pending = recv_line(
+            self.sock, self.clock, limit=1024, first=self._pending
+        )
+        if not re.fullmatch(rb"[1-5][0-9]{2} [^\r\n]*\r", line):
             raise lifecycle.Failure("invalid")
-        if text[:3] in ("120", "220", "230", "330"):
-            return text
-        if text[:1] == "1":
-            while True:
-                more, _ = recv_line(self.sock, self.clock, limit=1024)
-                text = more.decode("utf-8", "replace")
-                if text[:1] != "1":
-                    break
-        return text
+        return line.decode("utf-8", "replace")
 
     def command(self, line):
+        if any(c in line for c in "\r\n\0"):
+            raise lifecycle.Failure("invalid")
         send_all(self.sock, (line + "\r\n").encode("ascii"), self.clock)
         reply = self._read_reply()
         return reply
@@ -210,7 +215,8 @@ class Ftp:
                     raise lifecycle.Failure("invalid")
         finally:
             stream.close()
-        self._read_reply()
+        if not self._read_reply().startswith("226 "):
+            raise lifecycle.Failure("unconfirmed")
         return bytes(data)
 
     def close(self):
