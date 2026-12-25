@@ -1,7 +1,8 @@
 ---
 title: Connect safely
-tags: [nero, setup]
+tags: [nero]
 ---
+
 # Check before you run an app
 
 You need Windows, Python 3.12 or newer and the Nero source folder. This check does not start an app or change the PS5.
@@ -19,4 +20,15 @@ You need Windows, Python 3.12 or newer and the Nero source folder. This check do
 
 For a console run, Nero needs a connected service that can start the paired app. Closing a session can take a few seconds. If you see **Cleanup not confirmed**, stop sending buttons. Wait for the service to confirm that the app stopped and released its controls before trying again. If the device stays busy, do not remove the lock.
 
-Next: [[Make your first app]] · [[Start Here]]
+## Which actions change something?
+
+- `device status` asks one console for its power state. `device add` also saves a file on your computer. Neither pairs it.
+- `device connect --no-auto-ftp` checks for replies. Without the flag, Nero can download and start a privileged FTP service. That may interrupt a working session. Use the non-changing check first.
+- Console app commands can load a helper or close an app. Save progress before a planned stop. A title ID is not permission to control an app.
+- Use a trusted, isolated development network. The demo’s app connection uses a private token, not encryption. Keep tokens, local profiles, log files and screenshots out of shared folders. Never forward these services to the Internet.
+
+If a controller assignment prompt appears, stop sending inputs. Resolve it locally and check a new picture before continuing. Never disconnect someone else’s controller. A missing picture is not a reason to restart a console.
+
+---
+
+[← Native builds](Native%20builds.md) · [Guide index](Start%20Here.md) · [Check a connection →](Check%20a%20connection.md)

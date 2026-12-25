@@ -63,3 +63,12 @@ Desktop.ini
 *.swp
 *.orig
 *.rej
+/Lantern/
+/first-run/
+/editor-pictures*/
+/display-check/
+/pad-check*/
+.cache/
+*.tar
+*.obj
+*.pdb

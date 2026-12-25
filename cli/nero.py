@@ -1,4 +1,4 @@
-"""Nero offline PC host command line."""
+"""Nero project, visual test and device commands."""
 
 import argparse
 import importlib.util
@@ -46,7 +46,8 @@ def build_native(sdk, out):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="nero", description="Local builds and optional PS5 status; console deployment unsupported"
+        prog="nero", description="PC projects, visual checks and optional PS5 tools. "
+        "Native builds are unsupported in the PC-only installation; use the full checkout."
     )
     subs = parser.add_subparsers(dest="command", required=True)
     for name, help_text in {
@@ -106,7 +107,7 @@ def main(argv=None):
                      help="explicitly use the disposable PC example, never the console")
     run.add_argument("--evidence", type=Path, required=True,
                      help="new folder outside Nero for screenshots and the report")
-    device = subs.add_parser("device", help="check one PS5 without pairing or waking it")
+    device = subs.add_parser("device", help="check a PS5 or manage a development app")
     commands = device.add_subparsers(dest="action", required=True)
     status = commands.add_parser(
         "status", help="ask one console whether it is ready or in standby",
@@ -116,7 +117,7 @@ def main(argv=None):
     target.add_argument("address", metavar="ADDRESS", nargs="?",
                         help="local IPv4 address or - for stdin; omit for one saved console")
     target.add_argument("--profile", help="select one saved console by name")
-    connect = commands.add_parser("connect", help="check discovery, app socket and FTP greetings")
+    connect = commands.add_parser("connect", help="check services; may start FTP unless --no-auto-ftp is set")
     selection = connect.add_mutually_exclusive_group()
     selection.add_argument("address", choices=["-"], nargs="?", help="- for stdin, omit for saved console")
     selection.add_argument("--profile", help="select a saved console by name")
@@ -125,7 +126,7 @@ def main(argv=None):
     apps = commands.add_parser("app", help="observe ShadowMount lifecycle or kill an exact PS5 title")
     app_commands = apps.add_subparsers(dest="app_action", required=True)
     for app_action, app_help in (
-        ("status", "report the running big app"),
+        ("status", "check the foreground app; may load the helper"),
         ("kill", "stop the running big app only when the exact title matches"),
         ("verify-launch", "wait for a new ShadowMount launch line for a title"),
         ("load", "load nero-appctl.elf through the loader when app control is unavailable"),
@@ -135,7 +136,7 @@ def main(argv=None):
             app_parser.add_argument("title", help="exact nine-character PS5 title ID (for example PPSA12849)")
         app_target = app_parser.add_mutually_exclusive_group()
         app_target.add_argument("address", metavar="ADDRESS", nargs="?", choices=["-"],
-                                help="local IPv4 address or - for stdin; omit for saved console")
+                                help="- for stdin; omit for one saved console")
         app_target.add_argument("--profile", help="select one saved console by name")
         if app_action == "verify-launch":
             app_parser.add_argument("--timeout-ms", type=int, default=20000, help="1000 to 120000")

@@ -1,7 +1,8 @@
 ---
 title: Change something
-tags: [nero, windows]
+tags: [nero]
 ---
+
 # Check an image change
 
 Use this small practice image to check how Nero counts changes. Nothing connects to your PS5. You need Python 3.12 or newer and the Nero source folder.
@@ -18,10 +19,16 @@ py -3 -B -c "from adapters.frames import Frame; a=Frame(1,'example','demo','2026
 
 If you see `No module named 'adapters'`, open the folder containing **adapters**, not the **docs** folder. Try step 2 again.
 
-## Try the actual menu
+## Edit your own menu
 
-1. Follow [[App pictures]]. Ask for this change: “Open Settings and change Charcoal to Lagoon.” The example uses **Cross** and **Right**.
+After [Make your first app](Make%20your%20first%20app.md), save a backup of `first-menu/main.c` outside the project. Change `"Settings"` to `"Options"` in the last `printf` line, save, then run `py -3 -IB ../NeroTools/cli/nero.py build` from **first-menu**. Look for a new build code. If compilation fails, undo the text edit. `restore` cannot undo source edits. To see the menu in a terminal, open PowerShell in **first-menu**, run `zig cc main.c -o menu.exe` and then `.\menu.exe`. The program waits for text. Type `up` and press Enter to see **Options**. Enter `cross`, `right`, `circle`, `down`, `cross` one at a time. The final line should show `counter=1`. Press Ctrl+C to stop. Reopen the program and enter `up` to check the saved background. Only run your own trusted code.
+
+## Try the graphical demo instead
+
+1. Follow [App pictures](App%20pictures.md). The test opens Settings and changes Charcoal to Lagoon. The example uses **Cross** and **Right**.
 2. Compare `menu-002-cross.png` with `menu-003-right.png`. Check the color and name. View `passage-001-launch.png` to check what stayed after a restart.
 3. Each test uses a disposable copy of the settings. Run it again with a new folder to start from Charcoal.
 
-Next: [[Find and fix a problem]] · [[Start Here]]
+---
+
+[← Templates](Templates.md) · [Guide index](Start%20Here.md) · [Protect an existing project →](Protect%20an%20existing%20project.md)

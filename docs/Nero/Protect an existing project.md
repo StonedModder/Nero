@@ -1,7 +1,8 @@
 ---
 title: Protect an existing project
-tags: [setup]
+tags: [nero]
 ---
+
 # Protect an existing project
 
 Before you test a change, make a separate copy of your app. You need the original project folder and enough space for a second copy.
@@ -15,4 +16,6 @@ You should see two distinct folders. Only edit the copy. Keep account files and 
 
 **If Windows asks to replace a file:** cancel the copy. Choose a new empty destination and try again.
 
-Next: [[Start Here]].
+---
+
+[← Change something](Change%20something.md) · [Guide index](Start%20Here.md) · [App sessions →](App%20sessions.md)

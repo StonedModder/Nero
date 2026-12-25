@@ -31,6 +31,27 @@ typedef struct {
     int focused, running;
 } Session;
 
+#ifdef NERO_NET
+#define NERO_NET_LOG 48
+static struct { uint32_t ms; char event[24]; } net_events[NERO_NET_LOG];
+static unsigned net_event_at, net_event_count;
+static FILE *net_log_file;
+
+/* Bounded event history for the app-owned channel and local diagnostics. */
+static void net_note(uint32_t ms, const char *event)
+{
+    unsigned slot = net_event_at % NERO_NET_LOG;
+    net_events[slot].ms = ms;
+    snprintf(net_events[slot].event, sizeof net_events[slot].event, "%s", event);
+    net_event_at++;
+    if (net_event_count < NERO_NET_LOG) net_event_count++;
+    if (net_log_file) {
+        fprintf(net_log_file, "%u %s\n", (unsigned)ms, event);
+        fflush(net_log_file);
+    }
+}
+#endif
+
 static void event_log(const char *event)
 {
     fprintf(stderr, "{\"build\":\"%s\",\"ms\":%u,\"event\":\"%s\",\"scene\":\"%s\","
@@ -38,6 +59,9 @@ static void event_log(const char *event)
             NERO_BUILD, (unsigned)(SDL_GetTicks()-start), event, nero_scene(&app),
             (unsigned)app.frame_id, (unsigned)app.heartbeat, (unsigned)app.fps,
             app.background, (unsigned)app.counter, app.stars);
+#ifdef NERO_NET
+    net_note((unsigned)(SDL_GetTicks()-start), event);
+#endif
 }
 
 #ifndef NERO_FRAME_SOURCE
@@ -75,6 +99,10 @@ static int snapshot_open(const char *prefs)
     return 1;
 }
 
+/* Signed offset from the local clock to the host UTC clock, set only by an
+ * authenticated console handshake. Zero for local runs and the PC demo. */
+static long long clock_offset_ms;
+
 static int header(char *buffer)
 {
     struct timeval tv;
@@ -82,7 +110,9 @@ static int header(char *buffer)
         event_log("capture_clock_error");
         return -1;
     }
-    const unsigned long long ms = (unsigned long long)tv.tv_sec*1000u + tv.tv_usec/1000u;
+    long long local = (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+    long long aligned = local + clock_offset_ms;
+    const unsigned long long ms = aligned > 0 ? (unsigned long long)aligned : 0;
     return snprintf(buffer, 512,
         "{\"version\":1,\"source\":\"%s\",\"build\":\"%s\",\"session\":\"%016llx\","
         "\"captured_ms\":%llu,\"frame_id\":%u,\"width\":%d,\"height\":%d,\"format\":\"RGB24\","
@@ -276,6 +306,372 @@ static int send_picture(void)
     return 1;
 }
 
+#ifdef NERO_NET
+/* Application-owned console channel. One authenticated command per connection.
+ * A deployment token gates every request; without it the listener stays closed.
+ * The app exports only its own logical frame, accepts allowlisted buttons and
+ * sticks with bounded holds, and releases input on any disconnect. */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+
+#ifndef NERO_NET_PORT
+#define NERO_NET_PORT 9100
+#endif
+#ifndef NERO_TOKEN_PATH
+#define NERO_TOKEN_PATH "/data/homebrew/Nero.StarTrail/nero.token"
+#endif
+
+static const char *const net_buttons[] = {
+    "cross", "circle", "triangle", "left", "right", "up", "down"
+};
+
+static struct {
+    int on, listen_fd, fd, stop_after, quit;
+    char token[33];
+    char path[1024];
+    char line[128];
+    size_t used, out_len, out_sent;
+    Uint32 started, built, deadline, pressed, taken;
+    uint32_t frame, hold_ms;
+    int want;
+} net = {0, -1, -1, 0, 0, "", "", "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+static const char *net_token_dir(void)
+{
+    static char dir[1024];
+    const char *slash = NULL;
+    size_t n = strlen(NERO_TOKEN_PATH);
+    for (size_t i = 0; i < n; ++i) if (NERO_TOKEN_PATH[i] == '/') slash = &NERO_TOKEN_PATH[i + 1];
+    if (!slash || (size_t)(slash - NERO_TOKEN_PATH) >= sizeof dir) return NULL;
+    memcpy(dir, NERO_TOKEN_PATH, (size_t)(slash - NERO_TOKEN_PATH));
+    dir[slash - NERO_TOKEN_PATH] = 0;
+    return dir;
+}
+
+static FILE *net_open_log(void)
+{
+    const char *dir = net_token_dir();
+    if (!dir) return NULL;
+    snprintf(net.path, sizeof net.path, "%sevents.log", dir);
+    return fopen(net.path, "ab");
+}
+
+static int net_load_token(void)
+{
+    FILE *f = fopen(NERO_TOKEN_PATH, "rb");
+    if (!f) return 0;
+    char buf[66];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    while (n && (buf[n-1] == '\n' || buf[n-1] == '\r')) --n;
+    if (n != 32) return 0;
+    for (size_t i = 0; i < n; ++i)
+        if (!((buf[i] >= '0' && buf[i] <= '9') || (buf[i] >= 'a' && buf[i] <= 'f'))) return 0;
+    memcpy(net.token, buf, n);
+    net.token[n] = 0;
+    return 1;
+}
+
+static void net_reset_connection(void)
+{
+    if (net.fd >= 0) close(net.fd);
+    net.fd = -1;
+    net.used = 0;
+    net.out_len = net.out_sent = 0;
+    net.want = 0;
+    net.stop_after = 0;
+    if (net.hold_ms) {
+        nero_release_all(&app);
+        net.hold_ms = 0;
+        event_log("pad_released");
+    }
+}
+
+static int net_open(void)
+{
+    if (!net_load_token()) { event_log("net_no_token"); return 0; }
+    if (!net_log_file) net_log_file = net_open_log();
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) { event_log("net_socket_error"); return 0; }
+    int one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_port = htons(NERO_NET_PORT);
+    int flags = fcntl(s, F_GETFL);
+    if (flags < 0 || bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, 4) != 0 ||
+        fcntl(s, F_SETFL, flags | O_NONBLOCK) < 0) {
+        close(s);
+        event_log("net_bind_error");
+        return 0;
+    }
+    snprintf(channel.session, sizeof channel.session, "%016llx", capture_session);
+    net.listen_fd = s;
+    net.on = 1;
+    event_log("net_ready");
+    return 1;
+}
+
+static void net_reply(const char *text)
+{
+    net.out_len = strlen(text);
+    if (net.out_len > NERO_BYTES + 512) { net.out_len = 0; net_reset_connection(); return; }
+    memcpy(channel.packet, text, net.out_len);
+    net.out_sent = 0;
+    net.deadline = SDL_GetTicks();
+}
+
+static int net_token_ok(const char *given, size_t length)
+{
+    size_t n = strlen(net.token);
+    unsigned char diff = 0;
+    if (!n || length != n) return 0;
+    for (size_t i = 0; i < n; ++i) diff |= (unsigned char)(given[i] ^ net.token[i]);
+    return diff == 0;
+}
+
+static void net_info(Uint32 now)
+{
+    char body[900], clean[sizeof app.settings];
+    size_t n = strlen(app.settings);
+    if (n >= sizeof clean) n = sizeof clean - 1;
+    for (size_t i = 0; i < n; ++i) {
+        unsigned char c = (unsigned char)app.settings[i];
+        clean[i] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                    c == '/' || c == '.' || c == '_' || c == '-') ? (char)c : '?';
+    }
+    clean[n] = 0;
+    snprintf(body, sizeof body,
+        "{\"ok\":true,\"version\":1,\"build\":\"%s\",\"session\":\"%s\",\"scene\":\"%s\","
+        "\"frame\":%u,\"beat\":%u,\"fps\":%u,\"counter\":%u,\"background\":%u,\"stars\":%u,"
+        "\"input\":%d,\"save_failed\":%d,\"settings\":\"%s\",\"port\":%u,\"uptime_ms\":%u}\n",
+        NERO_BUILD, channel.session, nero_scene(&app), (unsigned)app.frame_id,
+        (unsigned)app.heartbeat, (unsigned)app.fps, (unsigned)app.counter, app.background,
+        app.stars, app.input_active, app.save_failed, clean, (unsigned)NERO_NET_PORT, (unsigned)now);
+    net_reply(body);
+}
+
+static void net_logs(const char *args)
+{
+    char body[700];
+    unsigned cursor = 0, count = 0, total = net_event_at;
+    size_t size = 0;
+    if (sscanf(args, "%u", &cursor) == 1 && cursor <= total) {
+        if (total > NERO_NET_LOG && cursor < total - NERO_NET_LOG) cursor = total - NERO_NET_LOG;
+        size = (size_t)snprintf(body, sizeof body, "{\"ok\":true,\"cursor\":%u,\"events\":[", total);
+        for (unsigned i = cursor; i < total && count < 50; ++i, ++count) {
+            unsigned slot = i % NERO_NET_LOG;
+            size += (size_t)snprintf(body + size, sizeof body - size, "%s\"%s@%u\"",
+                                     count ? "," : "", net_events[slot].event, (unsigned)net_events[slot].ms);
+            if (size >= sizeof body - 32) break;
+        }
+        snprintf(body + size, sizeof body - size, "]}\n");
+        net_reply(body);
+        return;
+    }
+    net_reply("{\"ok\":false,\"error\":\"invalid\"}\n");
+}
+
+static void net_tap(const char *args, Uint32 now)
+{
+    char session[20], key[16];
+    unsigned frame = 0;
+    if (sscanf(args, "%16s %u %15s", session, &frame, key) != 3 ||
+        strlen(session) != 16 || strcmp(session, channel.session) ||
+        !net.frame || frame != net.frame || now - net.taken > 2000u) {
+        net_reply("{\"ok\":false,\"error\":\"stale_frame\"}\n");
+        return;
+    }
+    for (size_t i = 0; i < sizeof net_buttons / sizeof net_buttons[0]; ++i) {
+        if (!strcmp(key, net_buttons[i])) {
+            nero_action(&app, key);
+            nero_release_all(&app);
+            event_log("tap_released");
+            net.want = 1;
+            return;
+        }
+    }
+    net_reply("{\"ok\":false,\"error\":\"unsupported\"}\n");
+}
+
+/* PAD <session> <08x frame> <20 lowercase hex>: same gesture record as the
+ * private pipe channel. The hold is timed here; a disconnect releases it. */
+static void net_pad(const char *args, Uint32 now)
+{
+    char session[20], hex[24];
+    unsigned frame = 0;
+    unsigned char data[10] = {0};
+    if (sscanf(args, "%16s %x %23s", session, &frame, hex) != 3 ||
+        strlen(session) != 16 || strcmp(session, channel.session) ||
+        !net.frame || frame != net.frame || now - net.taken > 2000u) {
+        net_reply("{\"ok\":false,\"error\":\"stale_frame\"}\n");
+        return;
+    }
+    size_t n = strlen(hex);
+    for (size_t i = 0; i < n && i < 20; ++i) {
+        unsigned char c = (unsigned char)hex[i];
+        unsigned v;
+        if (c >= '0' && c <= '9') v = c - '0';
+        else if (c >= 'a' && c <= 'f') v = c - 'a' + 10u;
+        else { net_reply("{\"ok\":false,\"error\":\"invalid\"}\n"); return; }
+        data[i/2] = (unsigned char)(data[i/2] * 16u + v);
+    }
+    if (n != 20 || app.pad.hold_ms) { net_reply("{\"ok\":false,\"error\":\"invalid\"}\n"); return; }
+    NeroPad state = {
+        (uint16_t)(data[0] * 256u + data[1]),
+        data[2]-100, data[3]-100, data[4]-100, data[5]-100,
+        data[6], data[7], (uint16_t)(data[8] * 256u + data[9])
+    };
+    if (!nero_pad_begin(&app, state)) { net_reply("{\"ok\":false,\"error\":\"invalid\"}\n"); return; }
+    net.pressed = now;
+    net.hold_ms = state.hold_ms;
+}
+
+static void net_command(Uint32 now)
+{
+    char *text = net.line;
+    size_t length = net.used;
+    if (length && text[length - 1] != '\n') { net_reset_connection(); return; }
+    if (length) text[length - 1] = 0;
+    /* HELLO <token> <host UTC ms> <command...>. The authenticated caller
+     * supplies the UTC time base; frame timestamps use that same clock. */
+    if (strncmp(text, "HELLO ", 6) || !net_token_ok(text + 6, 32) || text[38] != ' ' ||
+        !text[39]) {
+        net_reply("{\"ok\":false,\"error\":\"unpaired\"}\n");
+        return;
+    }
+    const char *p = text + 39;
+    size_t digits = 0;
+    long long host_ms = 0;
+    while (digits < 16 && p[digits] >= '0' && p[digits] <= '9') {
+        host_ms = host_ms * 10 + (p[digits] - '0');
+        ++digits;
+    }
+    struct timeval tv;
+    if (digits < 12 || p[digits] != ' ' || !p[digits + 1] || gettimeofday(&tv, NULL) ||
+        tv.tv_sec <= 0) {
+        net_reply("{\"ok\":false,\"error\":\"invalid\"}\n");
+        return;
+    }
+    long long local = (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+    if (host_ms > 1) clock_offset_ms = host_ms - local;
+    const char *args = p + digits + 1;
+    if (!strcmp(args, "INFO")) { net_info(now); return; }
+    if (!strcmp(args, "LOOK")) { net.want = 1; return; }
+    if (!strcmp(args, "RELEASE")) {
+        nero_release_all(&app);
+        net.hold_ms = 0;
+        net_reply("{\"ok\":true,\"released\":true}\n");
+        return;
+    }
+    if (!strcmp(args, "QUIT")) {
+        nero_release_all(&app);
+        net.hold_ms = 0;
+        net.stop_after = 1;
+        net_reply("{\"ok\":true,\"stopping\":true}\n");
+        return;
+    }
+    if (!strncmp(args, "LOG ", 4)) { net_logs(args + 4); return; }
+    if (!strncmp(args, "TAP ", 4)) { net_tap(args + 4, now); return; }
+    if (!strncmp(args, "PAD ", 4)) { net_pad(args + 4, now); return; }
+    net_reply("{\"ok\":false,\"error\":\"unsupported\"}\n");
+}
+
+static void net_flush(Uint32 now)
+{
+    while (net.out_sent < net.out_len) {
+        ssize_t n = write(net.fd, channel.packet + net.out_sent, net.out_len - net.out_sent);
+        if (n > 0) { net.out_sent += (size_t)n; continue; }
+        if (n < 0 && pending_io()) {
+            if (now - net.deadline > 1000u) net_reset_connection();
+            return;
+        }
+        net_reset_connection();
+        return;
+    }
+    int stop = net.stop_after;
+    net_reset_connection();
+    if (stop) net.quit = 1;
+}
+
+static void net_service(Uint32 now)
+{
+    if (net.fd < 0) {
+        int c = accept(net.listen_fd, NULL, NULL);
+        if (c < 0) return;
+        int one = 1, flags = fcntl(c, F_GETFL);
+        setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+        if (flags < 0 || fcntl(c, F_SETFL, flags | O_NONBLOCK) < 0) { close(c); return; }
+        net.fd = c;
+        net.used = 0;
+        net.started = now;
+        net.built = 0;
+        return;
+    }
+    if (net.hold_ms) {
+        if (now - net.pressed >= net.hold_ms) {
+            nero_release_all(&app);
+            net.hold_ms = 0;
+            event_log("pad_released");
+            net.want = 1;
+        }
+        return;
+    }
+    if (net.out_len) { net_flush(now); return; }
+    if (net.want) return;
+    if (net.used >= sizeof net.line) { net_reset_connection(); return; }
+    if (net.used && now - net.started > 2000u) { net_reset_connection(); return; }
+    if (net.built && now - net.built > 2000u) { net_reset_connection(); return; }
+    ssize_t n = read(net.fd, net.line + net.used, sizeof net.line - net.used);
+    if (n > 0) {
+        if (!net.used) net.started = now;
+        net.used += (size_t)n;
+        char *newline = memchr(net.line, '\n', net.used);
+        if (!newline) {
+            if (net.used == sizeof net.line) net_reset_connection();
+            return;
+        }
+        if ((size_t)(newline - net.line) + 1 != net.used) { net_reset_connection(); return; }
+        net.built = now;
+        net_command(now);
+    } else if (n == 0) {
+        net_reset_connection();
+    } else if (!pending_io()) {
+        net_reset_connection();
+    }
+}
+
+/* Called after each present: a fresh logical frame is copied out once. */
+static void net_after_render(Uint32 now)
+{
+    if (!net.want || net.out_len || net.fd < 0) return;
+    int n = header((char *)channel.packet);
+    if (n <= 0 || n >= 512) { net_reset_connection(); return; }
+    net.taken = now;
+    net.frame = app.frame_id;
+    net.built = now;
+    memcpy(channel.packet + n, pixels, sizeof pixels);
+    net.out_len = (size_t)n + sizeof pixels;
+    net.out_sent = 0;
+    net.deadline = now;
+    net.want = 0;
+    net_flush(now);
+}
+
+static void net_close(void)
+{
+    net_reset_connection();
+    if (net.listen_fd >= 0) close(net.listen_fd);
+    net.listen_fd = -1;
+    net.on = 0;
+    if (net_log_file) { fclose(net_log_file); net_log_file = NULL; }
+}
+#endif /* NERO_NET */
+
 static void suspend_input(void)
 {
     snapshot_due = 0;
@@ -311,6 +707,17 @@ static void route(Session *s, const SDL_Event *e)
         [SDL_CONTROLLER_BUTTON_DPAD_RIGHT] = "right"
     };
     if (!s->running) return;
+#ifdef NERO_NET
+    /* Losing the foreground, or leaving, never leaves a held gesture behind. */
+    if (net.on && (e->type == SDL_APP_WILLENTERBACKGROUND ||
+        e->type == SDL_APP_DIDENTERBACKGROUND || e->type == SDL_QUIT ||
+        e->type == SDL_APP_TERMINATING ||
+        (e->type == SDL_WINDOWEVENT && (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
+            e->window.event == SDL_WINDOWEVENT_HIDDEN || e->window.event == SDL_WINDOWEVENT_MINIMIZED)))) {
+        nero_release_all(&app);
+        net.hold_ms = 0;
+    }
+#endif
     if (channel.enabled && (e->type == SDL_APP_WILLENTERBACKGROUND ||
         e->type == SDL_APP_DIDENTERBACKGROUND ||
         (e->type == SDL_WINDOWEVENT && (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
@@ -511,6 +918,12 @@ int main(int argc, char **argv)
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) goto end;
     start = SDL_GetTicks();
     prefs = SDL_GetPrefPath("Nero", "StarTrail");
+#ifdef NERO_NET
+    if (!prefs) {
+        const char *dir = net_token_dir();
+        if (dir) prefs = SDL_strdup(dir);
+    }
+#endif
     nero_init_at(&app, event_log, prefs);
     if (argc == 2 && !strcmp(argv[1], "--nero-private-pipe-v1")) {
         snapshot_enabled = snapshot_due = 0;
@@ -518,6 +931,11 @@ int main(int argc, char **argv)
     } else if (!snapshot_open(prefs)) {
         event_log("capture_unavailable");
     }
+#ifdef NERO_NET
+    /* The console build opens the app-owned channel only when a deployment
+     * token is present in the private folder. Never a fallback path. */
+    if (!channel.enabled && begin_capture()) net_open();
+#endif
 #ifdef NERO_G19
     window = display_window();
     if (!window || !display_open(&display, window)) goto end;
@@ -556,6 +974,9 @@ int main(int argc, char **argv)
         if (!s.focused) { prev = now; SDL_Delay(40); continue; }
         if (channel.enabled && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS)) break;
         if (channel.enabled && !receive_command()) { event_log("channel_closed"); break; }
+#ifdef NERO_NET
+        if (net.on) net_service(now);
+#endif
         nero_tick(&app, now-prev); prev = now;
 #ifdef NERO_G19
         if (!display_present(&display, window)) goto end;
@@ -563,6 +984,12 @@ int main(int argc, char **argv)
         if (!present(renderer, frame)) goto end;
 #endif
         if (channel.enabled && !send_picture()) { event_log("channel_write_error"); break; }
+#ifdef NERO_NET
+        if (net.on) {
+            net_after_render(SDL_GetTicks());
+            if (net.quit) break;
+        }
+#endif
         if (app.frame_id == 1) event_log("first_present");
         if (now-last_log >= 1000u) { event_log("heartbeat"); last_log = now; }
         Uint32 used = SDL_GetTicks()-now;
@@ -572,6 +999,9 @@ int main(int argc, char **argv)
 end:
     nero_release_all(&app);
     event_log(result ? "display_error" : "stopped");
+#ifdef NERO_NET
+    if (net.on) net_close();
+#endif
     detach(&s);
 #ifdef NERO_G19
     display_close(&display);

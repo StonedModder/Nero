@@ -1,12 +1,13 @@
 ---
 title: App pictures
-tags: [nero, pictures]
+tags: [nero]
 ---
+
 # Follow a button press with a picture
 
 This runs **Star Trail** on your computer, not a PS5. It uses the app's own start screen and buttons. It cannot see your desktop or control another game. No capture card is needed.
 
-1. Check the Ubuntu requirements under **See the graphical example** in [[Make your first app]]. Open Ubuntu in the Nero source folder. You don’t need to repeat the first example. The command below creates a new folder called **button-check** next to the source folder. If that name is already taken, replace it with an unused name in the command and the steps below.
+1. Check the Ubuntu requirements under **See the graphical example** in [Make your first app](Make%20your%20first%20app.md). Open Ubuntu in the Nero source folder. You don’t need to repeat the first example. The command below creates a new folder called **button-check** next to the source folder. If that name is already taken, replace it with an unused name in the command and the steps below.
 2. Run the check. It saves pictures instead of opening a window.
 
 ```sh
@@ -17,7 +18,7 @@ python3 -I -B tests/bridge/check_channel.py --evidence ../button-check
 4. Compare `menu-003-right.png` with `passage-001-launch.png`. **Right** changed the background to **Lagoon**. The new launch should still have the blue-green background. In `menu-006-cross.png`, the counter should show **1**.
 5. Go up one level from **pictures** to the output folder, normally **button-check**. Open `summary.json` in a text editor. The **victory** entry for each map gives its final picture. The check pauses, resumes and collects three stars on each map. In the same folder, `timeline.json` pairs every button with the next picture.
 
-**To stop:** press **Ctrl+C** in Ubuntu. The app uses one press at a time and releases each button. To try again, use a different output folder. If the check stops before the first picture, follow [[When something goes wrong]].
+**To stop:** press **Ctrl+C** in Ubuntu. The app uses one press at a time and releases each button. To try again, use a different output folder. If the check stops before the first picture, follow [When something goes wrong](When%20something%20goes%20wrong.md).
 
 ## Pictures work but the background won’t change
 
@@ -27,7 +28,7 @@ The check above tests this on purpose. In **button-check → logs → no-folder.
 
 ## Check the full-size picture on your PC
 
-This optional check uses the same drawing code as the PS5 build. It tests your PC, not a connection to the console. You need Ubuntu with a C compiler, `pkg-config`, the SDL2 and OpenGL development files, and Mesa software rendering.
+This optional PC check uses a tagged OpenGL test program, not the native demo binary. It tests your PC, not a connection to the console. You need Ubuntu with a C compiler, `pkg-config`, the SDL2 and OpenGL development files, and Mesa software rendering.
 
 1. Open Ubuntu in the Nero source folder. Pick an unused name for the output folder. The example uses `display-check`.
 2. Run these lines in order. Stop if any line fails.
@@ -55,7 +56,7 @@ python3 -IB cli/nero.py read-display --build 746573742d676c31 ../display-check/m
 
 3. Look for `frame_id` **1** followed by **3**. This example uses the PC test build. `authenticated: false` is normal. A picture can come from a recording. It cannot confirm the console, prove a live connection or let you send buttons.
 
-For your own build, use the 16 characters beside `build` in your build result instead. Choose two full pictures from the same run. Save each as a plain binary PPM file (P6, 255, no comments), 16:9 from 960 × 540 to 3840 × 2160. Remove any borders around the video, not parts of the picture.
+Only use this command for a build that draws the test strip. The native SDL demo does not draw it. For other images use `compare-display` below. For a compatible tagged test build, use its 16-character ID. Choose two full pictures from the same run. Save each as a plain binary PPM file (P6, 255, no comments), 16:9 from 960 × 540 to 3840 × 2160. Remove any borders around the video, not parts of the picture.
 
 If the strip is unclear, hide any overlays and capture again. If the number did not advance, check the order and take two new pictures a second apart.
 
@@ -89,4 +90,18 @@ The computer demo reads one action per press. Other apps can read every held but
 
 If the check stops, first run the button check above. If that works, make sure the program and tests came from the same preview. Restart with a fresh folder. Don’t resend a press based on an old picture.
 
-Next: [[Test a game]] · [[Start Here]]
+## Check a PS5 screenshot from a saved file
+
+A **PS5 screen** picture includes system dialogs. An **app frame** shows only what the app drew. A screen picture cannot verify the running build, player number or a crash. Never share a picture that shows personal information.
+
+To inspect a screenshot you already exported from the PS5, use a checkout with Python and Pillow installed. From its root, run `python3 -IB adapters/ps5/screenshot.py first.jpg --out first-preview.png`. For a second picture run `python3 -IB adapters/ps5/screenshot.py second.jpg --previous first.jpg --out change.png`. Choose a new output name each time. This is a local comparison, not a live connection.
+
+The short reply reports a small preview, a crop around a change, or `unchanged` with no new image. It never sends the original in text. A change can be a clock or notification. Check the selected label before crediting an action. An unchanged picture alone does not mean a freeze.
+
+Live capture requires a trusted connection to the PS5 gallery and one confirmed Create action. The host adapter waits for one new stable image and leaves it on the PS5. This is not a bundled controller or a desktop capture. If the service does not reply, the result is unknown. Do not reuse an old picture. If the format is unsupported, export a JPEG or PNG from your PS5.
+
+Use `--full` only when you need the entire picture. Check the output for account names and notifications before sharing it.
+
+---
+
+[← Test a game](Test%20a%20game.md) · [Guide index](Start%20Here.md) · [Editor tools →](Editor%20tools.md)

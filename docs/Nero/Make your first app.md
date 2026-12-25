@@ -1,7 +1,8 @@
 ---
 title: Make your first app
-tags: [nero, first-project]
+tags: [nero]
 ---
+
 # Make a menu and check the first screen
 
 Start with a small request: “Make a menu with Settings and a counter. Remember the background I choose.”
@@ -11,7 +12,7 @@ Start with a small request: “Make a menu with Settings and a counter. Remember
 
 ## Build your first menu
 
-1. If you already saw **PC host ready**, keep your existing **NeroTools** folder and skip setup. Otherwise, follow [[Set up Nero]] through **PC host ready**. Open PowerShell in the Nero source folder, next to **NeroTools**. Use an unused project name.
+1. If you already saw **PC host ready**, keep your existing **NeroTools** folder and skip setup. Otherwise, follow [Set up Nero](Set%20up%20Nero.md) through **PC host ready**. Open PowerShell in the Nero source folder, next to **NeroTools**. Use an unused project name.
 2. Create the menu, build it and check that it compiles. Build turns your source files into an app.
 
 ```powershell
@@ -36,4 +37,6 @@ python3 -I -B tests/integration/check_loop.py --evidence ../first-run
 3. Open **first-run** next to the source folder. Under **screenshots**, view `menu-001-launch.png` for the starting menu. **Cross** opens Settings (`menu-002-cross.png`). **Right** switches the background to Lagoon (`menu-003-right.png`). Back on the menu, `menu-006-cross.png` should show a counter of **1**.
 4. If the command reports that the folder exists, change `../first-run` to `../second-run` and try again. If it cannot find `sdl2`, check that the SDL2 development files are installed in Ubuntu, not just Windows.
 
-Next: [[Change something]] · [[Start Here]]
+---
+
+[← Set up Nero](Set%20up%20Nero.md) · [Guide index](Start%20Here.md) · [Templates →](Templates.md)

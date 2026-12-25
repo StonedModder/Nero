@@ -1,4 +1,4 @@
-# Nero validation plan
+# Run the local checks
 
 ## Evidence and independence
 
@@ -11,7 +11,11 @@ Run checks on this machine. Validation is local; hardware checks are separate an
 From the repository root on Linux or WSL with real symlink support:
 
 ```sh
-NERO_REQUIRE_LINKS=1 python3 -B -m unittest discover -s tests/host -v
+set -e
+export NERO_REQUIRE_LINKS=1
+for suite in host capture security integration mcp native clients; do
+  python3 -B -m unittest discover -s "tests/$suite" -v
+done
 ```
 
 On Windows PowerShell (filesystem-dependent fallbacks stay explicit):
@@ -19,6 +23,21 @@ On Windows PowerShell (filesystem-dependent fallbacks stay explicit):
 ```powershell
 py -3 -B -m unittest discover -s tests/host -v
 ```
+
+## Test a fresh checkout
+
+Use Python 3.12+, a C compiler, SDL2 development files, `pkg-config` and Pillow in Ubuntu. Start from the checkout root. A single discovery command at `tests/` can silently miss the nested suites. Check counts, failures and skips separately. The optional external clients require their own environment; see [Clients](CLIENTS.md).
+
+```sh
+python3 -IB cli/nero.py run --host-demo --evidence ../counter-check
+python3 -IB tests/bridge/check_channel.py --evidence ../button-check
+python3 -IB tests/bridge/check_stdio.py --evidence ../editor-pictures
+python3 -IB tests/bridge/check_pad.py --evidence ../pad-check
+python3 -IB scripts/package/preview.py --out ../private-preview
+(cd ../private-preview && sha256sum -c SHA256SUMS.txt)
+```
+
+Choose new output paths for every run. Follow [the counter exercise](Nero/Find%20and%20fix%20a%20problem.md) and [picture guide](Nero/App%20pictures.md) to inspect the results. Open `Nero/Start Here.md` in the extracted wiki. The source preview and wiki are private; neither contains the SDK. The package builder runs from the checkout, not the exported ZIP. Check [native builds](Nero/Native%20builds.md) separately with the approved local SDK. Do not run hosted workflows.
 
 ## Clean host setup
 

@@ -2,11 +2,17 @@
 
 The standalone server has **no attached console**. It uses standard input and output, not a public network listener. A network address, saved image or project file cannot authorize a connection. There is no capture card requirement.
 
+## Device commands and app connection
+
+The direct device commands are separate from the paired host boundary below. They do not prove identity, reserve a device or establish a secure channel. Use `device status` or `device connect --no-auto-ftp` for diagnosis. Automatic recovery can download and request execution of an external privileged server; checking a release digest does not make it safe. App status and stop can start a helper. Use normal app exit whenever possible. See [Connect safely](Nero/Connect%20safely.md).
+
+The native demo includes an optional app listener. Without its deployment token it stays closed. A token travels in plaintext when used. Limit access to a private isolated environment, do not reuse the token and rotate it if exposed. A reported build or session tag alone cannot authenticate a peer. Do not expose this connection to the Internet. App input does not assign a physical controller.
+
 ## Host boundary
 
 `security.paired.Launcher` is the local implementation of the lease used by `integration.pilot.open_app`. Construct it only inside a trusted host with a reviewed driver, a pinned `Pair`, an absolute build root, one shared `hardware.lock` in a private project directory and a `Report`. Do not accept driver objects, lock paths, credentials, pairing records or approval hashes from tool messages. Keep these directories free of untrusted writers. Do not expose the lease as a remote object.
 
-The driver must authenticate the device using the approved development facility and its private credential store. It returns the authenticated identity and exact app permissions, not a user assertion. Only `Nero.StarTrail` with launch, observe, tap and restore is accepted. Title pipes can also opt in to the distinct `pad` grant below. This package does not supply a console transport, pairing service or credential store. The driver must bind operations to that identity, check focus atomically at input, limit frame size before buffering, enforce deadlines and release any held buttons independently on disconnect. A driver must mark failures by exception, never report success for queued work. For tap and cleanup only `None` or `True` confirms completion.
+The driver must authenticate the device using the approved development facility and its private credential store. It returns the authenticated identity and exact app permissions, not a user assertion. Only `Nero.StarTrail` with launch, observe, tap and restore is accepted. Title pipes can also opt in to the distinct `pad` grant below. The sample application channel is not a pairing service, an encrypted transport or a credential store. The driver must bind operations to that identity, check focus atomically at input, limit frame size before buffering, enforce deadlines and release any held buttons independently on disconnect. A driver must mark failures by exception, never report success for queued work. For tap and cleanup only `None` or `True` confirms completion.
 
 ## Before and during a run
 

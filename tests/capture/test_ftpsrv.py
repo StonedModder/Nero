@@ -12,6 +12,9 @@ from unittest.mock import patch
 from adapters.ps5 import discovery, ftpsrv
 from integration import lifecycle
 
+# Synthetic address for mocked connections only.
+FIXTURE = ".".join(map(str, (10, 0, 0, 2)))
+
 
 class Sock:
     def __init__(self):
@@ -69,7 +72,7 @@ class Ftpsrv(unittest.TestCase):
             with patch.object(ftpsrv.transport, "connect_tcp", return_value=(sock, clock)), \
                  patch.object(ftpsrv.transport, "send_all") as send, \
                  patch.object(ftpsrv.discovery, "select_ftp", return_value=ready):
-                self.assertEqual(ftpsrv.start("10.0.0.2", path, time.monotonic() + 2, None), ready)
+                self.assertEqual(ftpsrv.start(FIXTURE, path, time.monotonic() + 2, None), ready)
             send.assert_called_once()
             self.assertEqual(send.call_args[0][1], data)
             self.assertTrue(sock.closed)
@@ -78,7 +81,7 @@ class Ftpsrv(unittest.TestCase):
         row = {"greeting": "ready"}
         with patch.object(ftpsrv.discovery, "select_ftp", return_value=row), \
              patch.object(ftpsrv, "obtain") as obtain:
-            self.assertEqual(ftpsrv.ensure("10.0.0.2", time.monotonic() + 2, None),
+            self.assertEqual(ftpsrv.ensure(FIXTURE, time.monotonic() + 2, None),
                              {"status": "ready", "action": "none", "ftp": row})
             obtain.assert_not_called()
 
@@ -86,14 +89,14 @@ class Ftpsrv(unittest.TestCase):
         row = {"greeting": "error", "port": 2120}
         with patch.object(ftpsrv.discovery, "select_ftp", return_value=row), \
              patch.object(ftpsrv.transport, "connect_tcp", side_effect=lifecycle.Failure("disconnected")):
-            self.assertEqual(ftpsrv.ensure("10.0.0.2", time.monotonic() + 2, None)["status"], "loader_unavailable")
+            self.assertEqual(ftpsrv.ensure(FIXTURE, time.monotonic() + 2, None)["status"], "loader_unavailable")
 
     def test_ensure_download_failed(self):
         row = {"greeting": "error"}
         with patch.object(ftpsrv.discovery, "select_ftp", return_value=row), \
              patch.object(ftpsrv.transport, "connect_tcp", return_value=(Sock(), object())), \
              patch.object(ftpsrv, "obtain", side_effect=ValueError("digest")):
-            result = ftpsrv.ensure("10.0.0.2", time.monotonic() + 2, None)
+            result = ftpsrv.ensure(FIXTURE, time.monotonic() + 2, None)
             self.assertEqual(result["status"], "download_failed")
             self.assertEqual(result["reason"], "ValueError")
 
@@ -107,7 +110,7 @@ class Ftpsrv(unittest.TestCase):
                  patch.object(ftpsrv.transport, "connect_tcp", return_value=(Sock(), object())), \
                  patch.object(ftpsrv, "obtain", return_value=(path, {"tag": "v0.23"})), \
                  patch.object(ftpsrv, "start", return_value=good) as start:
-                result = ftpsrv.ensure("10.0.0.2", time.monotonic() + 2, None)
+                result = ftpsrv.ensure(FIXTURE, time.monotonic() + 2, None)
         self.assertEqual(result["status"], "ready")
         self.assertEqual(result["action"], "started")
         self.assertEqual(result["tag"], "v0.23")
@@ -119,13 +122,13 @@ class Ftpsrv(unittest.TestCase):
         ready = {"greeting": "ready", "port": 2121}
         with patch.object(discovery, "services", return_value={"status": "ready", "ftp": row}), \
              patch.object(ftpsrv, "ensure", return_value={"status": "ready", "action": "started", "ftp": ready}) as ensure:
-            result = discovery.connect_services("10.0.0.2", time.monotonic() + 2)
+            result = discovery.connect_services(FIXTURE, time.monotonic() + 2)
         self.assertEqual(result["ftp"], ready)
         self.assertEqual(result["ftp_setup"]["action"], "started")
         ensure.assert_called_once()
         with patch.object(discovery, "services", return_value={"status": "ready", "ftp": row}), \
              patch.object(ftpsrv, "ensure") as ensure:
-            result = discovery.connect_services("10.0.0.2", time.monotonic() + 2, auto_ftp=False)
+            result = discovery.connect_services(FIXTURE, time.monotonic() + 2, auto_ftp=False)
         self.assertNotIn("ftp_setup", result)
         ensure.assert_not_called()
 

@@ -1,25 +1,37 @@
 ---
 title: Start Here
-tags: [start]
+tags: [nero]
 ---
-# Start Here
 
-This preview runs on a computer. You can make a menu, see pictures of the included game and catch a wrong number on screen. You can also [[Check a connection|check whether your PS5 answers]]. This does not pair the console or run the demo on it. No capture card is needed.
+# Nero user guide
 
-1. In File Explorer, right-click `Nero-Preview.zip` and choose **Extract All…**. Open the folder containing **cli**, **native**, **docs** and **tests**. This is the *source folder*. Keep it for the exercises.
-2. To read separately, extract `Nero-Wiki.zip`. In Obsidian, choose **Open folder as vault** and select the **Nero** folder that contains `Start Here.md`. You can also read the notes in a text editor. A name between double brackets is another note in this folder.
-3. For a new project, follow [[Set up Nero]] and then [[Make your first app]]. To use your own files, read [[Protect an existing project]] first. This preview does not import arbitrary apps.
+Nero helps you check what a homebrew app actually drew after an action. Start with a PC example. You don’t need a PS5, an editor extension or a capture card to try it.
 
-## What would you like to do?
+**On Windows:** follow [Set up Nero](Set%20up%20Nero.md), then [Make your first app](Make%20your%20first%20app.md). **On Ubuntu or WSL:** try [Find and fix a problem](Find%20and%20fix%20a%20problem.md) to see how one button press can expose a drawing error.
 
-- [[Choose a project folder]] · Keep practice files separate.
-- [[App pictures]] · See what changed after each press.
-- [[Change something]] · Compare two pictures.
-- [[Find and fix a problem]] · Run a complete PC test with one command or try the fix by hand.
-- [[Test a game]] · Watch two rounds of Star Trail.
-- [[When something goes wrong]] · Find a symptom and try a fix.
-- [[Reference]] · Check tools, editor settings and removal.
-- [[Connect safely]] · Understand an unpaired result.
-- [[Check a connection]] · Check what your editor can see.
+Read these pages directly on GitHub, or open the **Nero** guide folder as an Obsidian vault and open [the project map](First%20project.canvas). The standalone wiki contains instructions and an illustration, not the software. Run commands in the full source folder containing `cli`, `demo` and `tests` unless the page says otherwise.
 
-In Obsidian, open [[First project.canvas|First project]] for a clickable map. If you see only notes and no **cli** folder, open the extracted **Nero-Preview** folder for commands, not the wiki.
+| Guide | What you’ll do |
+| --- | --- |
+| [Choose a project folder](Choose%20a%20project%20folder.md) | Pick a source folder and keep output separate. |
+| [Set up Nero](Set%20up%20Nero.md) | Install the Windows tools, check the compiler and uninstall safely. |
+| [Make your first app](Make%20your%20first%20app.md) | Create a text menu or try the graphical demo on Ubuntu. |
+| [Templates](Templates.md) | Choose a starter project or draw a different menu. |
+| [Change something](Change%20something.md) | Change a label or setting and check the new build. |
+| [Protect an existing project](Protect%20an%20existing%20project.md) | Try an existing project without overwriting it. |
+| [App sessions](App%20sessions.md) | Run a trusted PC build and interpret console app status. |
+| [Find and fix a problem](Find%20and%20fix%20a%20problem.md) | Catch a wrong counter and compare the corrected picture. |
+| [Test a game](Test%20a%20game.md) | Follow two game maps to the victory screen. |
+| [App pictures](App%20pictures.md) | Check a button press, compare frames and crop a screenshot. |
+| [Editor tools](Editor%20tools.md) | Connect an editor, try the demo and restore your settings. |
+| [Native builds](Native%20builds.md) | Build Star Trail offline, inspect files and stage an export. |
+| [Connect safely](Connect%20safely.md) | Know which checks can start services or change an app. |
+| [Check a connection](Check%20a%20connection.md) | Save a profile and check discovery, FTP and app replies separately. |
+| [When something goes wrong](When%20something%20goes%20wrong.md) | Match an error to a recovery step. |
+| [Reference](Reference.md) | Find a command, its options and its output. |
+
+**What counts as a result?** A build means the compiler produced a file. A PC picture shows the PC example. A PS5 connection reply only tells you which service answered. For a console result, check the exact app and build, then compare fresh pictures from the same session before and after the action.
+
+---
+
+[Choose a project folder →](Choose%20a%20project%20folder.md)

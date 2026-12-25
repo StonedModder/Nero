@@ -1,7 +1,8 @@
 ---
 title: Set up Nero
-tags: [nero, windows]
+tags: [nero]
 ---
+
 # Check your Windows setup
 
 This installs the PC build tools in one folder. They turn source files into an app. This check does not pair a console or run your project.
@@ -48,18 +49,12 @@ cd ..
 
 Both lines should say **Built PC artifact**. Compare the long codes at the end. They identify the contents of the files. They should match for this unchanged example on the same computer. If they differ, keep both lines and the version shown by **doctor**. A **Verified cache hit** means Nero reused the last file, so it does not count as a fresh build.
 
-To check whether one PS5 answers on your home network, see [[Check a connection]]. This is optional. It does not pair the app.
+To check whether one PS5 answers on your home network, see [Check a connection](Check%20a%20connection.md). This is optional. It does not pair the app.
 
-Next: [[Make your first app]]. **Keep NeroTools** until you finish the exercises.
+## Ubuntu and WSL
 
-## Remove the tools when finished
+Use your Linux home folder for a writable checkout. For the PC examples on Ubuntu 24.04, install the missing packages with `sudo apt install python3 build-essential pkg-config libsdl2-dev python3-pil`. Check `python3 --version`, `cc --version` and `pkg-config --modversion sdl2`. Linux uses `cc` instead of Zig. Use `python3` in place of `py -3` and forward slashes in paths. The graphical checks run without a window.
 
-From the original Nero source folder, use the same copy that installed the tools:
+---
 
-```powershell
-py -3 cli/nero.py uninstall NeroTools
-```
-
-Your **my-app** folder stays. If Nero reports changed files, save your edits elsewhere and compare the folder with the original before trying again. Do not delete a folder you do not recognize.
-
-Next: [[Start Here]]
+[← Choose a project folder](Choose%20a%20project%20folder.md) · [Guide index](Start%20Here.md) · [Make your first app →](Make%20your%20first%20app.md)

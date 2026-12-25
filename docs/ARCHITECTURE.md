@@ -1,49 +1,25 @@
-# Nero companion architecture
+# How Nero checks a change
 
-## Purpose and boundary
+The unit of a visual check is a **before picture, one action and an after picture**. A successful button request by itself does not tell you whether a menu moved. See [the counter exercise](Nero/Find%20and%20fix%20a%20problem.md) for the difference between the value in memory and the number on screen.
 
-Nero is an independent, provider-neutral companion for testing a cooperating development application. Observe a frame, perform one authorized action, then observe again to establish its effect. The host operates offline without a cloud account or model provider. This specification describes intended behavior, not an implementation or a compatibility claim.
+| Component | Responsibility |
+| --- | --- |
+| `host/projects.py`, `templates/` | Create a project, build C code in a staging folder and keep successful build records. |
+| `host/walkthrough.py`, `demo/`, `native/` | Exercise the PC demo and the corrected build. The native build uses a separate local toolchain. |
+| `integration/session.py`, `integration/picture.py` | Associate a frame with a build and session, check freshness and produce a preview. |
+| `integration/pad.py`, `adapters/ps5/controls.py` | Validate individual button names and bounded gestures for a cooperating app. |
+| `adapters/ps5/channel.py`, `frames.py`, `logs.py` | Read application replies, summarize changed regions and filter recent events. These modules do not establish device ownership or secure transport. |
+| `adapters/ps5/discovery.py`, `host/devices.py` | Distinguish a console reply from a service reply. Profiles are local address records only. |
+| `security/paired.py`, `integration/pilot.py` | Require a trusted provider and exclusive lease for the paired path. A direct device command is not evidence of such a lease. |
+| `mcp/`, `contracts/v1.json` | Local editor interface and versioned operations. Only the tools offered by the current session are available. |
 
-## Components
+## Follow a frame
 
-Following N01, use Python 3.12 with typed dataclasses, argparse, asyncio, JSON, SQLite and unittest. The CLI and optional MCP over stdio frontend share one validated core, operation dispatcher and error mapping. Keep protocol output separate from diagnostics. Neither frontend exposes an arbitrary shell tool, filesystem browser or general launch service.
-
-A portable C native library embedded in the application supplies narrow callbacks for application-owned screenshots, input and diagnostics. A separate paired app interface connects it to the host; stdio describes the frontend transport, not a device protocol. A deterministic in-memory adapter exercises the same boundaries without hardware. No external reference implementation or SDK is bundled.
-
-## Version 1 contract
-
-The contract defines a small typed subset. Decode a request into a version, operation and required integer `timeout_ms` between 1 and 3000 milliseconds inclusive. A frontend supplies 3000 if the user omits it. Reject booleans as integers. Validate operation-specific arguments before dispatch. Reject malformed values and unknown fields as `invalid`; reject unknown versions or unavailable capabilities as `unsupported`. Never substitute simulated success.
-
-Example request: `{"version":1,"operation":"status","timeout_ms":3000}`. An illustrative negotiated result is `{"version":1,"capabilities":["status","capture"]}`. On that connection an input request fails with `unsupported`. A zero timeout is `invalid`.
-
-- `status` reports pairing state and negotiated capabilities.
-- `capture` returns a bounded application frame and its metadata.
-- `input` accepts only allowlisted application-local actions with bounded duration and an increasing sequence bound to the active session and build.
-- `logs` returns bounded, redacted application diagnostics, never unrestricted files.
-
-These names do not guarantee availability. Pairing and cancellation are lifecycle controls, not additional advertised operations.
-
-## Identity, consent and lifecycle
-
-To pair, display the application identity and build fingerprint on both sides. Require local confirmation of the matching identity and a fresh challenge before granting a session. Reject missing confirmation as `unpaired`. Protect credentials in the host credential store, keep session material ephemeral and revoke it on unpairing. Never persist credentials in UI state, logs, evidence or source control. Require renewed confirmation after an identity change.
-
-Measure timeout using a monotonic clock. A cancel request stops pending work and returns `cancelled`; an expired deadline returns `timeout`. On disconnect return `disconnected`. The native watchdog must release all input on cancellation, timeout, action expiry, disconnect or heartbeat loss, even if the host cannot respond. Never automatically replay an uncertain action. A heartbeat establishes liveness, not frame freshness.
-
-## Frames, state and evidence
-
-Require `frame_id`, `source`, `build`, `captured_at`, `width`, `height` and `sha256`. Use increasing frame identifiers within a session, UTC capture timestamps for correlation and SHA-256 over the delivered screenshot bytes for integrity. Validate dimensions, source, build and hash. Return `stale_frame` for an old observation. Forced observation must obtain a new frame even when its pixels and hash are unchanged.
-
-Keep UI preferences and selected views in local SQLite storage; restore them without resuming control. Store bounded evidence separately: classification, before and after frames, build, action, elapsed time and expected versus observed result. Redact sensitive diagnostics before storage and exclude raw evidence from Git.
-
-## Build isolation and evolution
-
-Build in a separate staging workspace using an explicitly configured local toolchain. Record incremental diagnostics and artifact hashes. Promote only successful artifacts atomically; retain the last good build for restore after failure. Retry and deployment require separate decisions. Builds are not v1 remote operations.
-
-Future proposals include richer frame filtering, incremental log cursors and additional typed build workflows. Require versioned negotiation, negative tests and independent review before expanding the contract.
-
-## Scope of the interface
-
-The JSON file is an interface inventory, not a complete wire schema. The example is a status envelope. Capture, input and logs require separately validated operation arguments before implementation. They stay unavailable until negotiated. Bind frames to the active application, session and build. Never treat a host fixture as a hardware observation.
+1. The application draws a frame. Its build, session and frame number distinguish it from a saved screenshot or a previous run.
+2. The session validates the header and 480 × 270 RGB data. The host can return details without sending a full picture.
+3. A tap or gesture consumes the current observation. The next read must advance. Do not retry a late action automatically.
+4. Compare the relevant area and report what changed. `changed_region` groups pixels in 16-pixel cells by default, returns at most 48 changed cells and keeps the full totals. A moving decoration is not proof of a successful selection.
+5. Release input and close the session. Keep recordings private and label the source. The [security notes](SECURITY.md) explain what the trusted host still has to enforce.
 
 ## Project lifecycle v1
 
@@ -53,7 +29,7 @@ The adapter reports `status`, `install`, `launch` and `stop` independently. With
 
 `adapters/local_app.py` is the PC implementation. From a **trusted local project directory**, supply the digest of your own reviewed PC build at startup. The CLI and MCP server use the same directory, history, source and binary checks. Install stages up to 64 MiB in a fresh temporary directory. Launch uses no shell or user arguments. Stop closes stdin before terminating an unresponsive direct child. The PC lease expires each child after five minutes. Temporary staging is not an OS sandbox: only run trusted foreground apps. Desktop descendants or background services are outside this contract. A CLI sequence runs at most 16 actions, then disposes the lease. Its `states` are observations before teardown, `closed` reports successful cleanup, and build prefixes are for display only.
 
-Start the optional MCP session with `python -IB /path/to/Nero/mcp/server.py --host-project-sha256 FULL_SHA256` in that project. Only the `app` tool is advertised there. The normal server stays unbound. An embedded trusted host can instead call `serve(Lifecycle(binding, provider))` inside its own authorized lease and close the lease on exit. No console driver ships with this preview.
+Start the optional MCP session with `python -IB /path/to/Nero/mcp/server.py --host-project-sha256 FULL_SHA256` in that project. Only the `app` tool is advertised there. The normal server stays unbound. An embedded trusted host can instead call `serve(Lifecycle(binding, provider))` inside its own authorized lease and close the lease on exit. The sample app transport does not supply a paired console driver.
 
 ```json
 {"name":"app","arguments":{"action":"status","timeout_ms":3000}}

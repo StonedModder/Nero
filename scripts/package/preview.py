@@ -3,9 +3,10 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
-from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from pathlib import Path
+from urllib.parse import unquote
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 WIKI = "docs/Nero/"
@@ -19,6 +20,10 @@ adapters/frames.py
 adapters/local_app.py
 adapters/presence.py
 adapters/ps5/discovery.py
+adapters/ps5/channel.py
+adapters/ps5/controls.py
+adapters/ps5/frames.py
+adapters/ps5/logs.py
 adapters/ps5/versions.py
 adapters/ps5/ftpsrv.py
 adapters/ps5/apps.py
@@ -35,6 +40,10 @@ docs/ARCHITECTURE.md
 docs/assets/nero.png
 docs/CLIENTS.md
 docs/Nero/App pictures.md
+docs/Nero/App sessions.md
+docs/Nero/Editor tools.md
+docs/Nero/Native builds.md
+docs/Nero/Templates.md
 docs/Nero/Change something.md
 docs/Nero/Check a connection.md
 docs/Nero/Choose a project folder.md
@@ -75,6 +84,7 @@ tests/bridge/check_stdio.py
 tests/bridge/check_pad.py
 tests/bridge/test_guard.c
 tests/capture/test_capture.py
+tests/capture/test_app_channel.py
 tests/capture/test_display.py
 tests/capture/test_video_pair.py
 tests/capture/test_presence.py
@@ -85,6 +95,7 @@ tests/capture/test_screenshot.py
 tests/clients/compare.py
 tests/clients/test_clients.py
 tests/host/test_projects.py
+tests/host/test_guide.py
 tests/host/test_native_cli.py
 tests/host/test_device_cli.py
 tests/host/test_walkthrough.py
@@ -124,11 +135,13 @@ def validate(vault):
     links = 0
     images = 0
     for name, text in notes.items():
-        targets = re.findall(r"\[\[([^\]|#]+)", text)
-        if name != "Start Here" and "Start Here" not in targets:
-            raise ValueError("Missing return: " + name)
+        targets = [unquote(t) for t in re.findall(r"\]\(([^)]+)\)", text)]
+        if "[[" in text or (name != "Start Here" and "Start Here.md" not in targets):
+            raise ValueError("Use Markdown links and include a return: " + name)
+        if name == "Start Here" and not {p + ".md" for p in notes if p != name} <= set(targets):
+            raise ValueError("Guide index is incomplete")
         for ref in targets:
-            if ref not in notes and ref not in vault:
+            if ref not in vault:
                 raise ValueError("Missing reference: " + ref)
             links += 1
         for alt, ref in re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", text):
@@ -145,7 +158,7 @@ def validate(vault):
         raise ValueError("Canvas IDs must be unique")
     nodes = {n["id"]: n["file"] for n in canvas["nodes"]}
     if not all(f in vault for f in nodes.values()) or not {
-        p + ".md" for p in pages
+        p + ".md" for p in notes
     } <= set(nodes.values()):
         raise ValueError("Missing Canvas target")
     reached = {k for k, v in nodes.items() if v == "Start Here.md"}
@@ -156,7 +169,7 @@ def validate(vault):
         reached.update(e["toNode"] for e in canvas["edges"] if e["fromNode"] in reached)
     if reached != set(nodes):
         raise ValueError("Disconnected map")
-    return dict(notes=len(notes), links=links, images=images, map_targets=len(nodes))
+    return {"notes": len(notes), "links": links, "images": images, "map_targets": len(nodes)}
 
 
 def archive(dest, label, data):
@@ -228,7 +241,7 @@ if __name__ == "__main__":
     p.add_argument(
         "--comparison",
         type=Path,
-        required=True,
+        default=ROOT / WIKI / MEDIA,
         help="Approved, labeled PC counter comparison",
     )
     a = p.parse_args()
