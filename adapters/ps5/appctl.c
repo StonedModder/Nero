@@ -83,6 +83,9 @@ static void resolve(void)
     sys_running = (get_running_fn)dlsym(sys, "sceSystemServiceGetAppIdOfRunningBigApp");
     sys_title = (get_title_fn)dlsym(sys, "sceSystemServiceGetAppTitleId");
     sys_kill = (sys_kill_fn)dlsym(sys, "sceSystemServiceKillApp");
+    log_line("nero-appctl: lnc=%d/%d/%d sys=%d/%d/%d",
+             lnc_running != NULL, lnc_title != NULL, lnc_kill != NULL,
+             sys_running != NULL, sys_title != NULL, sys_kill != NULL);
 }
 
 static bool valid_title(const char *text)
