@@ -43,6 +43,12 @@ class Guide(unittest.TestCase):
             for name in commands[1].split(","):
                 self.assertIn(" ".join([*group, name]), text)
 
+    def test_uninstall_walkthrough(self):
+        guide = (WIKI / "Set up Nero.md").read_text(encoding="utf8")
+        for required in ("uninstall NeroTools", "same version", "Uninstalled PC host tools",
+                         "Changed installation file", "save your edits"):
+            self.assertIn(required, guide)
+
     def test_images(self):
         for file in (WIKI / "media/counter.png", ROOT / "docs/assets/nero.png"):
             self.assertTrue(file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))

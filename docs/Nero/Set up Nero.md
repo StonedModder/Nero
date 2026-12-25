@@ -51,6 +51,18 @@ Both lines should say **Built PC artifact**. Compare the long codes at the end. 
 
 To check whether one PS5 answers on your home network, see [Check a connection](Check%20a%20connection.md). This is optional. It does not pair the app.
 
+## Remove the tools when finished
+
+Keep **NeroTools** until you finish the exercises. To remove it, close any running project and return to the original source folder. Use the **same version** of Nero that installed the tools. Substitute the folder name you chose at installation.
+
+```powershell
+py -3 -IB cli/nero.py uninstall NeroTools
+```
+
+Look for **Uninstalled PC host tools**. Your projects, editor settings and saved console profiles stay where they are. If you registered an editor, follow [Editor tools](Editor%20tools.md) to restore its settings separately.
+
+If you see `Changed installation file` or `Unrecognized or incomplete installation`, stop and save your edits outside the installation folder. Compare it with a fresh copy of the same version. Check for missing or extra files, restore the original tool files only after backing up your work, then try again. Do not delete an unfamiliar folder. For an update, use a new source folder and run setup again.
+
 ## Ubuntu and WSL
 
 Use your Linux home folder for a writable checkout. For the PC examples on Ubuntu 24.04, install the missing packages with `sudo apt install python3 build-essential pkg-config libsdl2-dev python3-pil`. Check `python3 --version`, `cc --version` and `pkg-config --modversion sdl2`. Linux uses `cc` instead of Zig. Use `python3` in place of `py -3` and forward slashes in paths. The graphical checks run without a window.

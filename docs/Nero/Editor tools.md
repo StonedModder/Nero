@@ -55,6 +55,16 @@ If the folder already exists, use another name. If the build fails, check the Ub
 
 For an editor that runs local commands in Ubuntu, start `python3 -I -B mcp/startrail.py --host-demo` from the Nero source folder as its standard input/output server. This mode starts a temporary PC app, not a console. Ask for `doctor`: expect `"connected":true`, `"paired":false` and `"backend":"host"`. Ask for `capture` with `image` set to `true` to get a picture. Without that option, Nero returns only the picture details. Capture again before each button press. A late press closes the session. Restart the server to reconnect. Stop the server to close the temporary app; its settings are not saved between runs.
 
+## What the connection check proves
+
+The pictures above come from the PC app. If `report.json` shows `simulated_pipe_cases: 8`, those are eight checks with sample data, not eight real connections. A standalone server cannot tell you what is on a TV.
+
+## When a development host starts the app for you
+
+1. Use a trusted host that already manages your designated development console and supports the paired app connection. This path has been checked with a test driver only.
+2. Start Star Trail from that host. The host must verify the selected console and app build. Look for a fresh, nonblank app picture. A network reply or saved image is not enough.
+3. Ask for a fresh picture with `image: true` before each input. If the connection is lost or the build changes, stop and reconnect through the same host. `No enrolled console driver` means there is no matching driver. `Ambiguous console` means more than one matched. Check the host’s selection rather than choosing another device.
+
 ## Other editor modes
 
 Use just one startup option at a time. Choose your Python 3.12+ executable, then give the editor separate arguments `-I`, `-B`, the absolute path to `mcp/server.py`, and the option and values below. Restart the server when changing modes. Never put a password in the settings.
