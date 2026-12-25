@@ -78,6 +78,7 @@ No window opens. If **counter-check** already exists, pick another new folder li
 
 1. If the original line is missing, stop. Check that you opened `native/nero.c` in the new source copy, not a menu project or the original source.
 2. If either output folder already exists, leave it alone. Start again in a new, empty practice folder so the two runs cannot reuse old pictures.
-3. If the test stops before checking the counter, read the first error and follow [[When something goes wrong]].
+3. If the automatic exercise stops before checking the counter, open `error.txt` in the new **counter-check** folder next to **Nero-Preview**. If you see `No module named 'integration.pad'`, extract the corrected preview into a new folder. Run the command above from the new **Nero-Preview** folder. The controller file comes with Nero. You do not need to install a Python package.
+4. For another error, follow [[When something goes wrong]].
 
 Next: [[When something goes wrong]] · [[Start Here]]

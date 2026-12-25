@@ -14,6 +14,20 @@ spec.loader.exec_module(demo)
 
 
 class Walkthrough(unittest.TestCase):
+    def test_isolated_copy_imports(self):
+        # Neither site packages nor the source checkout may rescue a missing module.
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            for name, body in demo.snapshot().items():
+                path = tree / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_bytes(body)
+            result = subprocess.run(
+                [sys.executable, '-IBS', 'tests/integration/check_loop.py', '--help'],
+                cwd=tree, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('--evidence', result.stdout)
+
     def test_explicit_mode_and_output_required(self):
         for args in [[], ['--evidence', 'folder'], ['--host-demo']]:
             r = subprocess.run([sys.executable, '-IB', ROOT / 'cli/nero.py', 'run', *args],

@@ -14,7 +14,7 @@ FILES = (
     'tests/integration/view.c', 'tests/integration/check_loop.py',
     'tests/clients/compare.py', 'adapters/frames.py', 'adapters/controls.py',
     'integration/picture.py', 'integration/pilot.py', 'integration/session.py',
-    'mcp/core.py',
+    'integration/pad.py', 'mcp/core.py',
 )
 DRAW = b'number(p, 260, 116, 5, a->counter, WHITE);'
 FAULT = DRAW.replace(b'counter,', b'counter + 1u,')
