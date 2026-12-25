@@ -194,6 +194,30 @@ class Projects(unittest.TestCase):
             app.provider._expire(first)
             self.assertEqual(app.sequence(["status"])["state"], "running")
 
+    def test_expiry_between_status_and_stop(self):
+        for requested in ("stop", "restart"):
+            with self.subTest(requested=requested), contextlib.chdir(self.base / "Lantern"), \
+                    host_session(projects, lifecycle, self.sha["Lantern"]) as app:
+                self.assertEqual(app.sequence(["install", "launch"])["state"], "running")
+                adapter = app.provider
+                first, original = adapter.child, adapter.change
+
+                def expire_before_stop(action, instance, end, cancel):
+                    if action == "stop":
+                        adapter._expire(first)
+                    return original(action, instance, end, cancel)
+
+                with patch.object(adapter, "change", side_effect=expire_before_stop):
+                    result = app.sequence([requested])
+                self.assertTrue(result["ok"], result)
+                self.assertIsNotNone(first.poll())
+                if requested == "stop":
+                    self.assertEqual(result["state"], "stopped")
+                    self.assertEqual(app.sequence(["launch"])["state"], "running")
+                self.assertIsNot(adapter.child, first)
+                adapter._expire(first)
+                self.assertEqual(app.sequence(["status", "stop"])["states"], ["running", "stopped"])
+
     def test_real_stdio_roundtrip(self):
         proc = subprocess.Popen([*PY, SERVER, "--host-project-sha256", self.sha["Orbit"]],
                                 cwd=self.base / "Orbit", stdin=subprocess.PIPE,

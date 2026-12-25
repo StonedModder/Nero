@@ -103,7 +103,12 @@ class _Local:
                 self.path.chmod(0o500)
                 self.phase = "installed"
             elif action == "stop" and instance and instance == self.instance:
-                self._close(deadline)
+                if self.child is None and self.phase == "stopped":
+                    # Expiry already reaped this exact instance after the last observation.
+                    # Consume its pending receipt just as an explicit close would.
+                    self.instance = ""
+                else:
+                    self._close(deadline)
             elif action == "launch" and instance:
                 if self.child is not None:
                     if self.child.poll() is None:
