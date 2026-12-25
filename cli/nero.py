@@ -77,6 +77,9 @@ def main(argv=None):
     native.add_argument("--sdk-dir", type=Path, required=True, help="trusted local SDK root")
     native.add_argument("--out", type=Path, required=True,
                         help="existing private folder outside the source and SDK")
+    pair = subs.add_parser("compare-display", help="compare two local P6 pictures without a build tag")
+    pair.add_argument("first", type=Path, help="original .ppm picture")
+    pair.add_argument("second", type=Path, help="second .ppm picture of the same size")
     display = subs.add_parser("read-display", help="check two Star Trail .ppm pictures (source preview)")
     display.add_argument("--build", required=True, help="16-digit build ID from the build receipt")
     display.add_argument("first", type=Path, help="earlier full picture")
@@ -118,6 +121,12 @@ def main(argv=None):
                     reply = {"ok": False, "error": "check_project_build_or_cleanup"}
                 print(json.dumps(reply, separators=(",", ":")))
                 return 0 if reply["ok"] else 1
+            case "compare-display":
+                if not (ROOT / "adapters/display.py").is_file():
+                    raise projects.Error("Run compare-display from the full source preview.")
+                sys.path.insert(0, str(ROOT))
+                from adapters.display import Review
+                result = json.dumps(Review.files(args.first, args.second).summary(), separators=(",", ":"))
             case "read-display":
                 reader = ROOT / "adapters/display.py"
                 if not reader.is_file():

@@ -65,6 +65,7 @@ tests/bridge/check_stdio.py
 tests/bridge/test_guard.c
 tests/capture/test_capture.py
 tests/capture/test_display.py
+tests/capture/test_video_pair.py
 tests/capture/test_presence.py
 tests/clients/compare.py
 tests/clients/test_clients.py

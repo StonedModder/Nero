@@ -60,3 +60,9 @@ Start the optional MCP session with `python -IB /path/to/Nero/mcp/server.py --ho
 ```
 
 `action` is one of status, install, launch, restart or stop as advertised. Optional `version` is 1, `timeout_ms` is 1–5000. Use the last `revision` as `if_revision` for an inexpensive status check or a guarded write. An unchanged reply applies only to that exact revision in the same session. A changed status returns a fresh observation. A stale write is rejected without changing the app. On `busy` check status again. On `reconnect_required` or `cleanup_unconfirmed` close the connection and check the local app before starting another session. Never send file paths, hashes, addresses or process IDs as tool arguments.
+
+## Read-only display comparison
+
+`python3 -IB mcp/server.py --display-pair first.ppm second.ppm` selects two local, trusted, equal-size P6 pictures at startup. Share only material the client may see. This mode exposes just `display`. Call it without arguments for the compact report, or use `{"name":"display","arguments":{"image":"after"}}` to add a 480 × 270 PNG. `before` selects the first picture. Restart to select another pair. No tool accepts a path or controls the app in this mode.
+
+The CLI `compare-display` and MCP share `adapters.display.Review`. It counts differing RGB triples at the original resolution, computes short content references and retains only measurements and previews. If every channel spans at most two levels, the picture is flat. Otherwise the mean byte value below 48 is dim, 208 or above is bright, and the rest is detail. These are hints, not a signal detector. Video noise can change pixels. Neither an unchanged image nor a changed image proves liveness. Ingest order and time are not capture metadata. No device or build is inferred. Use `read-display` for separate optical correlation; a matching strip still is not authentication.
