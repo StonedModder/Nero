@@ -31,6 +31,15 @@ If the code is rejected, check the folder name, rebuild and use the new code. If
 
 Use one to sixteen actions in the same command. `status` reads the current state; `install` copies the verified build into the temporary folder; `launch` starts it; `restart` replaces that instance; `stop` asks it to close. A new command starts a new session.
 
+## Hand off a development title
+
+1. Use `title inspect` on a complete, trusted export. Compare the exact title ID and **full folder hash** with your independent approval. A file hash or a ZIP hash is different.
+2. Use `title stage` and `title status` with that ID and hash and a private inbox. `staged` means the local copy matched. It does not mean installed, paired or running.
+3. In your trusted development host, select an enrollment for the exact device and title, not just the device. Use the inbox's `library` folder as the build root. The driver must verify the registered copy and provide title pictures. A driver that only runs the example cannot launch a different app.
+4. Check the first picture. In an editor, request a fresh picture with `image=true` before sending input. If two enrollments match or the title changed, stop and check the host configuration.
+
+In the full source preview, see `docs/SECURITY.md` for the driver methods and picture format. You do not need to rename your app or rebuild it as Star Trail.
+
 ## Understand console results
 
 The experimental `device app` group is separate from the PC example. It requires a compatible development environment, permission to control the selected app and exclusive use of the console. **Even a status check can start a helper.** Use [Check a connection](Check%20a%20connection.md) for non-changing diagnostics.

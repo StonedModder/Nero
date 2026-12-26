@@ -61,6 +61,28 @@ class Transfer(unittest.TestCase):
             self.assertEqual(list(self.inbox.iterdir()), [self.library])
             self.skipTest('No atomic no-replace on this volume; set TMPDIR to a native filesystem')
 
+    def test_stage_to_paired_preflight(self):
+        from time import monotonic
+        from security.paired import verify_staged_title
+        self.require_publish()
+        # Compute the approval from a fixed roster, not the inventory under test.
+        tree = {'Game data': None, 'empty': None, 'sce_sys': None}
+        for name in ('eboot.bin', 'Game data/table', 'sce_sys/param.json'):
+            data = (self.source / name).read_bytes()
+            tree[name] = [len(data), hashlib.sha256(data).hexdigest()]
+        encoded = json.dumps(tree, sort_keys=True, separators=(',', ':')).encode()
+        approved = hashlib.sha256(encoded).hexdigest()
+        handoff = export.Title(self.source, self.inbox, self.title, approved)
+        self.assertEqual(call(handoff)['state'], 'absent')
+        self.assertEqual(call(handoff, 'stage')['state'], 'staged')
+        self.assertEqual(call(handoff)['registration'], 'unknown')
+        args = (self.library, self.target, self.title, approved, monotonic()+10, threading.Event())
+        self.assertEqual(verify_staged_title(*args), approved[:16])
+        # A staged resource can drift even when the executable never changed.
+        (self.target / 'Game data/table').write_bytes(b'changed')
+        with self.assertRaises(PermissionError):
+            verify_staged_title(*args)
+
     def test_cli_and_installed_tools_two_titles(self):
         self.require_publish()
         tools = self.root / 'tools'

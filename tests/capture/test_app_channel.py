@@ -30,6 +30,24 @@ class AppChannelTests(unittest.TestCase):
             channel.open_link(app, "c" * 16, "a" * 64, deadline=1, cancel=None)
         app.tap.assert_not_called()
 
+    def test_open_title_link_requires_exact_running_export(self):
+        app = Mock()
+        artifact = 'c' * 64
+        info = dict(app='TEST12345', build=artifact[:16], session='b' * 16, artifact=artifact)
+        app.info.return_value = info
+        link, _ = channel.open_link(app, info['build'], artifact, deadline=1,
+                                    cancel=None, app=info['app'])
+        self.assertEqual(link.identity.app, info['app'])
+        self.assertTrue(link.active(link.identity, 1, None))
+        for changed in (dict(app='TEST54321'), dict(artifact=artifact[:16] + 'a' * 48),
+                        dict(artifact=None), dict(app=None)):
+            app.info.return_value = {**info, **changed}
+            self.assertFalse(link.active(link.identity, 1, None))
+            with self.assertRaises(Failure):
+                channel.open_link(app, info['build'], artifact, deadline=1,
+                                  cancel=None, app=info['app'])
+        app.tap.assert_not_called()
+
     def test_read_once_and_release(self):
         app = Mock()
         app.info.return_value = {"session": "b" * 16, "build": "a" * 16}

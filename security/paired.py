@@ -19,10 +19,11 @@ import re
 import stat
 import uuid
 
+from adapters.title_export import Refused, inventory
 from integration.pad import Pad
-from integration.session import BUTTONS, Identity, decode, tag, verify_build
+from integration.session import BUTTONS, DEMO_APP, Identity, decode, is_title, tag, title_build, verify_build
 
-APP = 'Nero.StarTrail'
+APP = DEMO_APP  # legacy host API
 _CLEANUP_SECONDS = 1.0
 _DRAIN_GRACE = 0.2
 Required = frozenset(('launch', 'observe', 'tap', 'restore'))
@@ -72,9 +73,28 @@ def _check(deadline, cancel):
         raise TimeoutError('Development operation expired')
 
 
+def verify_staged_title(library, folder, app, approved_sha, deadline, cancel):
+    """Local preflight only. No driver, device lock, registration or launch."""
+    _check(deadline, cancel)
+    build = title_build(app, approved_sha)
+    _validate(library, True)
+    _validate(folder, True)
+    if folder.parent != library or folder.name != app:
+        raise ValueError('Choose the enrolled title in the configured library')
+    try:
+        info = inventory(folder, lambda: _check(deadline, cancel))
+    except Refused:
+        raise ValueError('Invalid staged title') from None
+    if info['kind'] != 'title_folder' or info['title'] != app or info['sha256'] != approved_sha:
+        raise PermissionError('Title or folder digest changed')
+    _check(deadline, cancel)
+    return build
+
+
 class _Lease:
     """One transaction per lock. A timed-out operation cannot overlap recovery."""
-    def __init__(self, driver, lock, cancel, report):
+    def __init__(self, driver, lock, cancel, report, app):
+        self.app = app
         self.driver, self.lock, self.cancel, self.report = driver, lock, cancel, report
         self.abort = Event()
         self.mutex = Lock()
@@ -147,14 +167,17 @@ class _Lease:
             if (type(peer) is not Pair or type(peer.permissions) is not frozenset or peer != pair):
                 raise PermissionError
             self.check(end, stop)
-            self.token = driver.checkpoint(APP, end, stop)
+            self.token = driver.checkpoint(self.app, end, stop)
             if self.token is None or self.token is False:
                 raise Unavailable
             self.check(end, stop)
             self.launched = True
-            identity = driver.launch(APP, payload, artifact, end, stop)
+            if self.app == APP:
+                identity = driver.launch(self.app, payload, artifact, end, stop)
+            else:
+                identity = driver.launch_title(self.app, artifact, end, stop)
             if (type(identity) is not Identity or not tag(identity.session) or
-                    identity != Identity('app', APP, build, identity.session, artifact)):
+                    identity != Identity('app', self.app, build, identity.session, artifact)):
                 raise PermissionError
             self.check(end, stop)
             if driver.active(identity, end, stop) is not True:
@@ -186,7 +209,8 @@ class _Lease:
             # result codes, which must not accidentally commit a bad launch.
             if type(raw) is not bytes:
                 raise Unavailable
-            shot = decode(raw, source=identity.source, build=identity.build, session=identity.session)
+            shot = decode(raw, source=identity.source, build=identity.build,
+                          session=identity.session, app=identity.app)
             if (shot.frame.frame_id <= after or not -250 <= time_ns() // 1_000_000 - shot.captured_ms <= 2000
                     or (self.last and (shot.beat <= self.last[0] or shot.captured_ms <= self.last[1]
                                        or shot.frame.frame_id <= self.last[2]))):
@@ -235,7 +259,7 @@ class _Lease:
     def _release(self):
         if self.launched and not self.released:
             self.released = True
-            self._cleanup('release', APP)
+            self._cleanup('release', self.app)
 
     def release(self, identity):
         if self.identity != identity:
@@ -254,7 +278,7 @@ class _Lease:
             with self.mutex:
                 self._release()
                 if self.launched and (rollback or self.failed or self.cancel.is_set() or self.unsafe):
-                    self._cleanup('rollback', APP, self.token)
+                    self._cleanup('rollback', self.app, self.token)
                 self._cleanup('close')
                 if not self.unsafe:
                     try:
@@ -280,8 +304,9 @@ class _Lease:
 class _PipeFacility:
     """One lease. Authentication, app focus and rollback stay with the host.
 
-    launch_pipes receives the fixed title, verified bytes, hash, argument tuple,
-    deadline and cancellation event. It returns an unbuffered, launch-owned
+    launch_pipes receives the demo, verified bytes, hash, argument tuple,
+    deadline and cancellation event. launch_title_pipes takes a staged title
+    and its full digest instead of demo bytes. Both return an unbuffered, launch-owned
     process endpoint and the actual deployed hash. The host owns final cleanup
     (including both descriptors on partial startup) in release and close.
     """
@@ -293,14 +318,23 @@ class _PipeFacility:
         self.rollback = host.rollback
 
     def launch(self, app, payload, artifact, deadline, cancel):
-        from integration.channel import _PipeChannel
         _check(deadline, cancel)
         stream, actual = self.host.launch_pipes(
             app, payload, artifact, ('--nero-private-pipe-v1',), deadline, cancel)
+        return self._attach(app, stream, actual, artifact, deadline, cancel)
+
+    def launch_title(self, app, artifact, deadline, cancel):
+        _check(deadline, cancel)
+        stream, actual = self.host.launch_title_pipes(
+            app, artifact, ('--nero-private-pipe-v2',), deadline, cancel)
+        return self._attach(app, stream, actual, artifact, deadline, cancel)
+
+    def _attach(self, app, stream, actual, artifact, deadline, cancel):
+        from integration.channel import _PipeChannel
         if type(actual) is not str or actual != artifact:
             raise PermissionError('Unexpected running artifact')
         _check(deadline, cancel)
-        self.channel = _PipeChannel(stream, self.build, artifact, 'app', deadline, cancel)
+        self.channel = _PipeChannel(stream, self.build, artifact, 'app', deadline, cancel, app=app)
         return self.channel.identity
 
     def active(self, identity, deadline, cancel):
@@ -345,12 +379,14 @@ class Launcher:
         if type(pipes) is not bool:
             raise ValueError('Invalid launch mode')
         self.pipes = pipes
-        ops = ('launch_pipes',) if pipes else ('launch', 'read', 'tap')
+        if type(pair) is not Pair or type(pair.app) is not str or (pair.app != APP and not is_title(pair.app)):
+            raise PermissionError('A local app pairing is required')
+        launch = 'launch' if pair.app == APP else 'launch_title'
+        ops = (launch + '_pipes',) if pipes else (launch, 'read', 'tap')
         for name in ('authenticate', 'checkpoint', 'active', 'release', 'rollback', 'close', *ops):
             if not callable(getattr(driver, name, None)):
                 raise Unavailable('Missing approved development facility')
-        if (type(pair) is not Pair or type(pair.device) is not str or
-                not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', pair.device) or pair.app != APP or
+        if (type(pair.device) is not str or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', pair.device) or
                 type(pair.permissions) is not frozenset or
                 (pair.permissions != Required and not (pipes and pair.permissions == Required | {'pad'}))):
             raise PermissionError('A local app pairing is required')
@@ -363,20 +399,27 @@ class Launcher:
     @contextmanager
     def lease(self, app, binary, sha256, deadline, cancel):
         _check(deadline, cancel)
-        if app != APP or type(sha256) is not str or not re.fullmatch('[a-f0-9]{64}', sha256):
+        if (type(app) is not str or app != self.pair.app or type(sha256) is not str
+                or not re.fullmatch('[a-f0-9]{64}', sha256)):
             raise PermissionError('Unapproved application or build')
-        _validate(binary, False)
-        if binary.name != 'nero.elf' or binary.parent.parent != self.builds:
-            raise ValueError('Choose a build in the configured directory')
-        _validate(binary.parent/'build.json', False)
-        build = verify_build(ROOT, binary.parent, sha256)
-        with binary.open('rb') as f:
-            payload = f.read(128 * 1024 * 1024 + 1)
-        if len(payload) > 128 * 1024 * 1024 or hash_bytes(payload).hexdigest() != sha256:
-            raise ValueError('Build changed')
+        if app == APP:
+            _validate(binary, False)
+            if binary.name != 'nero.elf' or binary.parent.parent != self.builds:
+                raise ValueError('Choose a build in the configured directory')
+            _validate(binary.parent/'build.json', False)
+            build = verify_build(ROOT, binary.parent, sha256)
+            with binary.open('rb') as f:
+                payload = f.read(128 * 1024 * 1024 + 1)
+            if len(payload) > 128 * 1024 * 1024 or hash_bytes(payload).hexdigest() != sha256:
+                raise ValueError('Build changed')
+        else:
+            # A title is already staged. Never send an executable, path or
+            # registration request to a demo driver in place of a title.
+            build = verify_staged_title(self.builds, binary, app, sha256, deadline, cancel)
+            payload = None
         _check(deadline, cancel)
         driver = _PipeFacility(self.driver, build) if self.pipes else self.driver
-        channel = _Lease(driver, self.lock, cancel, self.report)
+        channel = _Lease(driver, self.lock, cancel, self.report, app)
         rollback = True
         try:
             identity = channel.start(self.pair, payload, sha256, build, deadline)

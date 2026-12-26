@@ -1,4 +1,4 @@
-"""Star Trail: verify app-owned frames, give one observed frame one prompt action.
+"""Verify app-owned frames. Give one observed frame one prompt action.
 
 A paired development provider is a trusted dependency, never a path or code
 supplied by a tool request. Local recordings alone grant no control.
@@ -20,10 +20,13 @@ from typing import Protocol
 from adapters.frames import Frame
 from integration.pad import Pad
 
+DEMO_APP = "Nero.StarTrail"
 SIZE = 480 * 270 * 3
 FIELDS = frozenset(
     "version source build session captured_ms frame_id width height format beat scene background counter stars fps".split()
 )
+DEMO_FIELDS = {"scene", "background", "counter", "stars", "fps"}
+TITLE_FIELDS = (FIELDS - DEMO_FIELDS) | {"app"}
 SCENES = ("menu", "settings", "game_menu", "play", "pause", "victory")
 BUTTONS = ("cross", "circle", "triangle", "up", "down", "left", "right")
 INPUTS = ("native/nero.h", "native/nero.c", "demo/prospero.c", "demo/build_prospero.py")
@@ -38,6 +41,18 @@ def unique(items):
 
 def tag(s):
     return type(s) is str and bool(re.fullmatch(r"[0-9a-f]{16}", s))
+
+
+def is_title(app):
+    # The same canonical ID as the local title handoff, never a path or wildcard.
+    return type(app) is str and re.fullmatch(r"[A-Z]{4}[0-9]{5}", app) is not None
+
+
+def title_build(app, artifact):
+    """Only a frame routing tag; authorization always checks the full digest."""
+    if not is_title(app) or type(artifact) is not str or not re.fullmatch("[0-9a-f]{64}", artifact):
+        raise ValueError("Expected an exact title and full folder digest")
+    return artifact[:16]
 
 
 def digest(path):
@@ -84,11 +99,11 @@ class Snapshot:
     session: str
     captured_ms: int
     beat: int
-    scene: str
-    background: int
-    counter: int
-    stars: int
-    fps: int
+    scene: str | None
+    background: int | None
+    counter: int | None
+    stars: int | None
+    fps: int | None
 
     def compact(self):
         return {
@@ -105,8 +120,8 @@ class Snapshot:
         }
 
 
-def decode(data: bytes, *, source: str, build: str, session: str) -> Snapshot:
-    """Read the exact format emitted by demo/prospero.c. Never infer provenance."""
+def decode(data: bytes, *, source: str, build: str, session: str, app=DEMO_APP) -> Snapshot:
+    """Decode the locally selected protocol; never select a title from a frame."""
     if type(data) is not bytes or not SIZE < len(data) <= SIZE + 512:
         raise ValueError("Incomplete or oversized picture")
     if source not in ("app", "host") or not tag(build) or not tag(session):
@@ -118,22 +133,23 @@ def decode(data: bytes, *, source: str, build: str, session: str) -> Snapshot:
         m = json.loads(header.decode("ascii"), object_pairs_hook=unique)
     except RecursionError as exc:
         raise ValueError("Invalid picture metadata") from exc
-    if type(m) is not dict or m.keys() != FIELDS:
+    demo = app == DEMO_APP
+    fields = FIELDS if demo else TITLE_FIELDS
+    if type(m) is not dict or m.keys() != fields:
         raise ValueError("Unexpected fields")
+    if not demo and (not is_title(app) or source != "app" or m["app"] != app):
+        raise ValueError("Wrong title or source")
     if (m["build"], m["session"], m["source"]) != (build, session, source):
         raise ValueError("Wrong build, session or source")
-    for k in FIELDS - {"source", "build", "session", "format", "scene"}:
+    for k in fields - {"source", "build", "session", "format", "scene", "app"}:
         upper = 253402300799999 if k == "captured_ms" else 4294967295
         if type(m[k]) is not int or not 0 <= m[k] <= upper:
             raise ValueError("Invalid picture metadata")
-    if (m["version"], m["width"], m["height"], m["format"]) != (1, 480, 270, "RGB24"):
+    if (m["version"], m["width"], m["height"], m["format"]) != (1 if demo else 2, 480, 270, "RGB24"):
         raise ValueError("Unsupported picture format")
-    if (
-        m["scene"] not in SCENES
-        or m["background"] > 1
-        or m["stars"] > 3
-        or not min(m["frame_id"], m["beat"], m["captured_ms"])
-    ):
+    if not min(m["frame_id"], m["beat"], m["captured_ms"]):
+        raise ValueError("Invalid picture counters")
+    if demo and (m["scene"] not in SCENES or m["background"] > 1 or m["stars"] > 3):
         raise ValueError("Invalid app state")
     seconds, ms = divmod(m["captured_ms"], 1000)
     when = datetime.fromtimestamp(seconds, timezone.utc).replace(microsecond=ms * 1000)
@@ -151,11 +167,11 @@ def decode(data: bytes, *, source: str, build: str, session: str) -> Snapshot:
         session,
         m["captured_ms"],
         m["beat"],
-        m["scene"],
-        m["background"],
-        m["counter"],
-        m["stars"],
-        m["fps"],
+        m.get("scene"),
+        m.get("background"),
+        m.get("counter"),
+        m.get("stars"),
+        m.get("fps"),
     )
 
 
@@ -198,8 +214,10 @@ class Session:
 
     capabilities = ("capture", "input", "status", "logs")
 
-    def __init__(self, link: Connection, identity: Identity, *, test_host=False):
-        if identity.app != "Nero.StarTrail" or identity.source != (
+    def __init__(self, link: Connection, identity: Identity, *, test_host=False, app=DEMO_APP):
+        if app != DEMO_APP and (test_host or identity.build != title_build(app, identity.artifact)):
+            raise ValueError("Unexpected title build")
+        if identity.app != app or identity.source != (
             "host" if test_host else "app"
         ):
             raise ValueError("Unexpected application or capture source")
@@ -248,7 +266,7 @@ class Session:
         after = old.frame.frame_id if old else 0
         i = self.identity
         raw = self.link.read(i, after, deadline, cancel)
-        shot = decode(raw, source=i.source, build=i.build, session=i.session)
+        shot = decode(raw, source=i.source, build=i.build, session=i.session, app=i.app)
         self._guard(deadline, cancel)
         if (
             shot.frame.frame_id <= after

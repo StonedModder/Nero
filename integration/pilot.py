@@ -1,4 +1,4 @@
-"""One trusted Star Trail connection. No remote shell and no device discovery."""
+"""One trusted, locally selected app connection. No remote shell and no device discovery."""
 
 from __future__ import annotations
 from contextlib import contextmanager
@@ -7,7 +7,7 @@ import threading
 from time import monotonic
 from typing import Protocol
 from adapters.controls import play_goal
-from integration.session import Session, Identity, Connection, verify_build, BUTTONS
+from integration.session import BUTTONS, DEMO_APP, Connection, Identity, Session, title_build, verify_build
 
 
 class Launcher(Protocol):
@@ -16,6 +16,8 @@ class Launcher(Protocol):
     Providers must authenticate the paired app, check the file digest again at
     deployment, check focus at each tap and release on lost connection. On
     timeout or context exit they must close the lease and release controls.
+    For a title, the second argument is its staged folder. Verify the complete
+    export against the pinned app and digest, not just the frame routing tag.
     """
 
     def lease(
@@ -30,21 +32,24 @@ class Launcher(Protocol):
 
 @contextmanager
 def open_app(
-    provider: Launcher | None, folder: Path, approved_sha: str, cancel: threading.Event
+    provider: Launcher | None, folder: Path, approved_sha: str, cancel: threading.Event,
+    *, app: str = DEMO_APP,
 ):
     if provider is None:
         raise RuntimeError("No paired development launcher. No app was started.")
     if cancel.is_set():
         raise InterruptedError
-    root = Path(__file__).resolve().parents[1]
-    key = verify_build(root, folder, approved_sha)
+    if app == DEMO_APP:
+        key = verify_build(Path(__file__).resolve().parents[1], folder, approved_sha)
+        target = folder / "nero.elf"
+    else:
+        # The trusted launcher checks the full staged folder under its root.
+        key = title_build(app, approved_sha)
+        target = folder
     deadline = monotonic() + 30
     if cancel.is_set():
         raise InterruptedError
-    app = "Nero.StarTrail"
-    with provider.lease(
-        app, folder / "nero.elf", approved_sha, deadline, cancel
-    ) as pair:
+    with provider.lease(app, target, approved_sha, deadline, cancel) as pair:
         ident: Identity
         link: Connection
         ident, link = pair
@@ -52,7 +57,7 @@ def open_app(
             raise InterruptedError
         if ident != Identity("app", app, key, ident.session, approved_sha):
             raise PermissionError("The running app did not match the approved build")
-        session = Session(link, ident)
+        session = Session(link, ident, app=app)
         try:
             if cancel.is_set() or monotonic() >= deadline:
                 raise InterruptedError

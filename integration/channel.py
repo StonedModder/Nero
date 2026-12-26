@@ -1,4 +1,4 @@
-"""Private Star Trail pipe framing shared by the PC app and paired launch facility.
+"""Private app pipe framing shared by the PC app and paired launch facility.
 
 The launcher supplies the process and the expected build, not an MCP argument.
 HostChannel accepts only host pictures. The paired launcher pins the app source.
@@ -12,11 +12,11 @@ import threading
 import time
 
 from integration.pad import Pad
-from integration.session import BUTTONS, Identity, SIZE, decode, tag, unique
+from integration.session import BUTTONS, DEMO_APP, Identity, SIZE, decode, tag, unique
 
 
 class _PipeChannel:
-    def __init__(self, process, build, artifact, source, deadline, cancel):
+    def __init__(self, process, build, artifact, source, deadline, cancel, *, app=DEMO_APP):
         if not hasattr(select, "poll") or not tag(build) or source not in ("app", "host"):
             raise ValueError("Need POSIX pipes and a known build")
         self.child = process
@@ -42,7 +42,7 @@ class _PipeChannel:
             if not isinstance(header, dict) or not tag(header.get("session")):
                 raise ValueError("No launch session")
             self.identity = Identity(
-                source, "Nero.StarTrail", build, header["session"], artifact
+                source, app, build, header["session"], artifact
             )
             self._cache(raw, 0)
         except Exception:
@@ -51,7 +51,8 @@ class _PipeChannel:
 
     def _cache(self, raw, after):
         shot = decode(
-            raw, source=self.identity.source, build=self.identity.build, session=self.identity.session
+            raw, source=self.identity.source, build=self.identity.build,
+            session=self.identity.session, app=self.identity.app
         )
         if (
             shot.frame.frame_id <= after
