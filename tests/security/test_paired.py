@@ -142,6 +142,20 @@ class PairedTitle(TestCase):
                               self.report, self.folder, self.art, self.stop,
                               app=self.pair.app, **options)
 
+    def test_select_one_of_two_titles_on_same_device(self):
+        other = TitleFixture(self)
+        other.pair = replace(self.pair, app='TEST54321')
+        other.identity = replace(self.identity, app=other.pair.app)
+        selected = (self.pair, self.stub, False)
+        unused = (other.pair, other, False)
+        for entries in ([unused, selected], [selected, unused]):
+            self.entries = entries
+            with self.connect() as session:
+                self.assertEqual(session.identity, self.identity)
+            self.assertFalse(other.calls)
+            self.assertFalse(self.lock.exists())
+        self.assertEqual(self.stub.calls.count('launch_title'), 2)
+
     def test_title_pipes_use_enrolled_identity(self):
         import os
         import select
@@ -163,9 +177,12 @@ class PairedTitle(TestCase):
 
             def serve():
                 with os.fdopen(rd, 'rb') as reader, os.fdopen(send, 'wb') as writer:
+                    stamp = 0
                     for number, command in enumerate(reader, 1):
                         seen.append(command)
-                        writer.write(self.frame(self.identity, number))
+                        stamp = max(stamp + 1, time_ns() // 1_000_000)
+                        raw = self.frame(self.identity, number, captured_ms=stamp)
+                        writer.write(raw[:-1] + bytes([number]))
                         writer.flush()
             worker = threading.Thread(target=serve, daemon=True)
             workers.append(worker)
@@ -178,11 +195,41 @@ class PairedTitle(TestCase):
             self.assertEqual(session.identity, self.identity)
             self.assertFalse(session.link.supports_pad)
             self.assertEqual(session.latest.frame.frame_id, 1)
+            self.assertEqual(session.latest.frame.rgb[-1], 1)
+            result = session.execute(dict(operation='input', scope='paired_app', button='cross'),
+                                     monotonic()+2, self.stop)
+            self.assertTrue(result['ok'])
+            reply = session.execute(dict(operation='capture'), monotonic()+2, self.stop)
+            self.assertTrue(reply['ok'])
+            self.assertEqual(reply['frame']['frame_id'], 2)
+            self.assertEqual(session.latest.frame.rgb[-1], 2)
         for worker in workers:
             worker.join(1)
             self.assertFalse(worker.is_alive())
-        self.assertEqual(seen, [b'LOOK\n'])
+        self.assertEqual(seen, [b'LOOK\n', f'TAP {self.identity.session} 1 cross\n'.encode()])
         self.assertNotIn('launch', self.stub.calls)
+        self.assertFalse(self.lock.exists())
+
+    def test_title_pipe_wrong_running_digest_rolls_back(self):
+        import select
+        if not hasattr(select, 'poll'):
+            self.skipTest('private pipes require POSIX')
+        # Match the entire routing tag but not the approved folder digest.
+        actual = self.art[:-1] + ('f' if self.art[-1] != 'f' else '0')
+
+        def start(app, digest, args, end, cancel):
+            self.assertEqual((app, digest), (self.pair.app, self.art))
+            self.stub.record('launch_title_pipes')
+            # The stream must not even be opened on a digest mismatch.
+            return object(), actual
+
+        self.stub.pipe_start = start
+        self.entries = [(self.pair, self.stub, True)]
+        with self.assertRaises(PermissionError), self.connect():
+            self.fail()
+        self.assertEqual(self.stub.calls, ['authenticate', 'checkpoint', 'launch_title_pipes',
+                                          'release', 'rollback', 'close'])
+        self.assertEqual(self.stub.targets, [self.pair.app] * 3)
         self.assertFalse(self.lock.exists())
 
     def test_other_or_duplicate_registry_never_calls_driver(self):
