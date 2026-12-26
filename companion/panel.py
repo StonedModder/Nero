@@ -9,6 +9,7 @@ from . import settings
 from .mapping import locate
 from .replay import validate
 from .session import now
+from .workflow import MAX_TEST_BYTES, MAX_STEPS
 
 
 class Panel:
@@ -204,7 +205,7 @@ class Panel:
 
     def action(self, button):
         try:
-            if self.recording or self.goal or len(self.steps) >= 64:
+            if self.recording or self.goal or len(self.steps) >= MAX_STEPS:
                 raise ValueError('Wait for the last result or start a new recording')
             if (self.mode.get() != 'act' or self.busy or self.frozen or not self.frame
                     or not self.frame['visible'] or self.target.get() not in self.options['values']
@@ -235,8 +236,11 @@ class Panel:
                 verdict = validate(spec)
                 if not verdict['ok']:
                     raise ValueError(verdict['reason'])
-                with open(path, 'x', encoding='utf8') as out:
-                    json.dump(spec, out, indent=2)
+                data = json.dumps(spec, ensure_ascii=False, indent=2).encode('utf8')
+                if len(data) > MAX_TEST_BYTES:
+                    raise ValueError('Test exceeds 256 KiB · record a shorter sequence')
+                with open(path, 'xb') as out:
+                    out.write(data)
                 self.logline('Test saved')
             except (OSError, ValueError) as exc:
                 self.logline(str(exc))

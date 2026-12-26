@@ -110,6 +110,25 @@ class Sound(unittest.TestCase):
             self.assertFalse(data['changed_to_pass'])
             self.assertEqual(code, 2)
 
+    def test_recording_limits_include_escaped_unicode(self):
+        from companion.workflow import load_test, MAX_TEST_BYTES
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'test.json'
+            a, b = '音' * 100, '乐' * 100
+            steps = [dict(before=a, button='down', after=b), dict(before=b, button='up', after=a)] * 32
+            spec = dict(name='test', steps=steps)
+            raw = json.dumps(spec).encode('ascii')
+            self.assertGreater(len(raw), 65536)
+            path.write_bytes(raw.ljust(MAX_TEST_BYTES))
+            self.assertEqual(load_test(path), spec)
+            path.write_bytes(raw.ljust(MAX_TEST_BYTES + 1))
+            with self.assertRaises(ValueError):
+                load_test(path)
+            steps.append(steps[0])
+            path.write_bytes(json.dumps(spec).encode('ascii'))
+            with self.assertRaises(ValueError):
+                load_test(path)
+
     def test_private_evidence_is_opt_in_and_never_overwritten(self):
         import io
         from contextlib import redirect_stdout

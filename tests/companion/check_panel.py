@@ -101,6 +101,30 @@ def main():
                 assert ui.steps[-1] == dict(before='Music', button='down', after='Voice')
                 assert app.delivered == 2
                 wait_until(lambda: ui.frame['focus'] == 'Voice')
+                # Exercise the panel writer and replay reader with a full-length
+                # recording. Escaped JSON can exceed 64 KiB at this length.
+                import io
+                import shutil
+                from contextlib import redirect_stdout
+                from companion.workflow import run_check
+                with tempfile.TemporaryDirectory() as temp:
+                    a, b = '音' * 100, '乐' * 100
+                    ui.steps = [dict(before=a, button='down', after=b),
+                                dict(before=b, button='up', after=a)] * 32
+                    path = Path(temp) / 'unicode.json'
+                    with patch('companion.panel.filedialog.asksaveasfilename', return_value=str(path)):
+                        ui.save()
+                    assert json.loads(path.read_bytes())['steps'] == ui.steps
+                    folder = shutil.copytree(ROOT / 'examples/sound-menu', Path(temp) / 'unicode')
+                    src = folder / 'main.c'
+                    src.write_bytes(src.read_bytes().replace(b'"Audio"', f'"{a}"'.encode())
+                                    .replace(b'"Music"', f'"{b}"'.encode()))
+                    other = Project(folder)
+                    args = SimpleNamespace(test=path, evidence=None, approve=other.approval, pace=20)
+                    with redirect_stdout(io.StringIO()) as output:
+                        assert run_check(args, other) == 0, output.getvalue()[-300:]
+                    assert json.loads(output.getvalue())['result']['step'] == 64
+                    print('PC panel: 64 Unicode steps saved and replayed')
                 ui.history.current(1)
                 ui.inspect()
                 assert ui.frozen and 'History' in ui.info.cget('text')

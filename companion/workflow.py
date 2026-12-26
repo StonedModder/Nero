@@ -9,6 +9,20 @@ from .replay import validate
 from .session import Session
 
 
+MAX_TEST_BYTES = 256 * 1024
+MAX_STEPS = 64
+
+
+def load_test(path):
+    try:
+        spec = json.loads(ordinary(path, MAX_TEST_BYTES))
+    except RecursionError as exc:
+        raise ValueError('Test data is nested too deeply') from exc
+    if isinstance(spec, dict) and isinstance(spec.get('steps'), list) and len(spec['steps']) > MAX_STEPS:
+        raise ValueError('Split the test into recordings of at most 64 steps')
+    return spec
+
+
 def check(project, approval, spec, *, evidence=None, pace=100):
     if type(pace) is not int or not 20 <= pace <= 1000:
         raise ValueError('Choose 20 to 1000 ms')
@@ -48,7 +62,7 @@ def edit(args):
 
 
 def compare(args):
-    spec = json.loads(ordinary(args.test, 65536))
+    spec = load_test(args.test)
     reports = [check(Project(path), approval, spec) for path, approval in
                ((args.before, args.before_sha), (args.after, args.after_sha))]
     old, new = reports
@@ -64,7 +78,7 @@ def compare(args):
 
 def run_check(args, project):
     from .editor import png
-    spec = json.loads(ordinary(args.test, 65536))
+    spec = load_test(args.test)
     folder = args.evidence
 
     def save(label, frame, rgb):

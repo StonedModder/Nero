@@ -14,7 +14,7 @@ Use `session` with the [project walkthrough](Live%20project.md). In this table `
 | `session plan P` | Lists files, hashes, compiler arguments and approval digest. Does not run project code. |
 | `session watch P --approve D --frames 10 --pace 100` | Starts a PC app. Prints summaries, no taps. Choose 1–10000 frames and 20–1000 ms between reads. |
 | `session panel P --approve D` | Opens the live PC preview. Watch is the default. Escape releases pending input. |
-| `session check P T --approve D --act` | Runs one named focus test. Optional `--pace 100` and `--evidence NEW_FOLDER` for two private PNGs and a JSON report. Returns 0 on a pass, 2 on a failed check. |
+| `session check P T --approve D --act` | Runs one named focus test. Test files for `check` and `compare` can contain up to 64 steps and 256 KiB. Optional `--pace 100` and `--evidence NEW_FOLDER` for two private PNGs and a JSON report. Returns 0 on a pass, 2 on a failed check. |
 | `session editor P --approve D` | Local MCP over standard input and output: observe, crop, timeline, pause. No editor permission to tap or edit. |
 | `session edit P FILE OLD NEW` | Preview a single exact source replacement. Add `--accept EDIT_DIGEST` only after reviewing it. |
 | `session compare P OTHER T --before-sha D --after-sha OTHER_DIGEST --act` | Run the same test in two approved folders. Return 0 only for a confirmed focus divergence followed by a pass on a different binary; otherwise 2 or an error. |
