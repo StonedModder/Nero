@@ -129,6 +129,64 @@ class Sound(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_test(path)
 
+    def test_takeover_serializes_with_pipe_write_and_flush(self):
+        from concurrent.futures import ThreadPoolExecutor
+        project = Project(EXAMPLE)
+        with closing(project.build(project.approval)) as build, closing(Local(build)) as app:
+            with closing(Session(app)) as session, ThreadPoolExecutor(2) as pool:
+                frame = session.observe()
+                session.resume('act')
+                session.tap('down', frame['seq'], session.cancel)
+                original = app.process.stdin
+                lock = app.guard
+                at_write = threading.Event()
+                proceed = threading.Event()
+                attempted = threading.Event()
+                order = []
+
+                class Gate:
+                    def __enter__(self):
+                        if not lock.acquire(blocking=False):
+                            attempted.set()
+                            lock.acquire()
+
+                    def __exit__(self, *args):
+                        lock.release()
+
+                class Pipe:
+                    def write(self, data):
+                        at_write.set()
+                        if not proceed.wait(2):
+                            raise OSError('test gate timeout')
+                        return original.write(data)
+
+                    def flush(self):
+                        original.flush()
+                        order.append('flushed')
+
+                    def close(self):
+                        original.close()
+
+                def takeover():
+                    session.pause()
+                    order.append('released')
+                    attempted.set()
+
+                with patch.object(app, 'guard', Gate()), patch.object(app.process, 'stdin', Pipe()):
+                    reader = pool.submit(session.observe)
+                    try:
+                        self.assertTrue(at_write.wait(2))
+                        release = pool.submit(takeover)
+                        self.assertTrue(attempted.wait(2))
+                    finally:
+                        proceed.set()
+                    reader.result(timeout=4)
+                    release.result(timeout=4)
+                self.assertEqual(order, ['flushed', 'released'])
+                self.assertTrue(session.cancel.is_set())
+                self.assertEqual(app.delivered, 1)
+                self.assertIsNone(app.pending)
+
     def test_private_evidence_is_opt_in_and_never_overwritten(self):
         import io
         from contextlib import redirect_stdout

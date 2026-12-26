@@ -35,12 +35,15 @@ class Local:
                 with self.guard:
                     tap = request if request is self.pending else None
                     if tap:
+                        # Release must either cancel this tap or return after
+                        # its write completes. Never hold the guard for a reply.
                         self.pending = None
-                command = tap[0] if tap else 'frame'
-                p.stdin.write((command + '\n').encode('ascii'))
-                p.stdin.flush()
-                if tap:
-                    self.delivered += 1
+                        p.stdin.write((tap[0] + '\n').encode('ascii'))
+                        p.stdin.flush()
+                        self.delivered += 1
+                if not tap:
+                    p.stdin.write(b'frame\n')
+                    p.stdin.flush()
                 line = p.stdout.readline(16385)
                 if len(line) > 16384 or not line.endswith(b'\n'):
                     raise ValueError('Missing or oversized frame header')
@@ -82,6 +85,9 @@ class Local:
             try:
                 result = self.replies.get(timeout=3)
             except Empty:
+                # Unblock a stalled pipe write before close acquires guard.
+                if self.process.poll() is None:
+                    self.process.kill()
                 result = None
             if result is None:
                 self.close()
