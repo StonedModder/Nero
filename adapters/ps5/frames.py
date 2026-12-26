@@ -10,11 +10,12 @@ from integration.picture import png
 FRAME_KEYS = ("frame_id", "source", "build", "captured_at", "width", "height", "sha256")
 
 
-def decode_picture(raw: bytes, *, build: str, session: str, source: str = "app"):
+def decode_picture(raw: bytes, *, build: str, session: str, source: str = "app",
+                   app: str = isession.DEMO_APP):
     """Validate one wire picture against the bound build and session tag."""
     if type(raw) is not bytes:
         raise ValueError("Picture bytes required")
-    return isession.decode(raw, source=source, build=build, session=session)
+    return isession.decode(raw, source=source, build=build, session=session, app=app)
 
 
 def compact(snapshot) -> dict:

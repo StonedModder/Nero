@@ -20,6 +20,12 @@ You need Windows, Python 3.12 or newer and the Nero source folder. This check do
 
 For a console run, Nero needs a connected service that can start the paired app. Closing a session can take a few seconds. If you see **Cleanup not confirmed**, stop sending buttons. Wait for the service to confirm that the app stopped and released its controls before trying again. If the device stays busy, do not remove the lock.
 
+## Using another development app
+
+A saved device profile tells Nero **where** to check. The paired host decides **which app** may run. One console can have several enrolled apps. Select one exact title and its approved build in the trusted host, not in a tool message. Older device-only entries still select the example, never another app.
+
+If the connection check says `ready` but the app refuses a connection, check that app's service separately. You can still verify and stage a local export. A standalone `--doctor` result does not describe another running host. See [App sessions](App%20sessions.md) for the handoff.
+
 ## Which actions change something?
 
 - `device status` asks one console for its power state. `device add` also saves a file on your computer. Neither pairs it.

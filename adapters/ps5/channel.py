@@ -16,7 +16,7 @@ import time
 
 from adapters.ps5 import controls, frames, transport
 from integration import lifecycle
-from integration.session import SIZE, Identity
+from integration.session import DEMO_APP, SIZE, Identity, title_build
 
 
 def host_clock() -> int:
@@ -139,7 +139,7 @@ class DeviceLink:
             info = self.channel.info(deadline, cancel)
         except (lifecycle.Failure, ConnectionError, TimeoutError):
             return False
-        return info.get("session") == identity.session and info.get("build") == identity.build
+        return info.get("session") == identity.session and _matches(info, identity)
 
     def read(self, identity, after, deadline, cancel):
         self._check(identity, deadline, cancel)
@@ -172,10 +172,24 @@ class DeviceLink:
         self.channel.release(time.monotonic() + 2.0, threading.Event())
 
 
-def open_link(channel: AppChannel, build: str, artifact: str, *, deadline, cancel):
-    """Bind a link only when the running app matches the expected build."""
-    info = channel.info(deadline, cancel)
-    if info.get("build") != build or not frames.is_hex16(info.get("session")):
+def _matches(info, identity):
+    if info.get("build") != identity.build:
+        return False
+    if identity.app == DEMO_APP:
+        # Legacy demo firmware did not send the app name or artifact.
+        return (info.get("app", DEMO_APP) == DEMO_APP
+                and info.get("artifact", identity.artifact) == identity.artifact)
+    return info.get("app") == identity.app and info.get("artifact") == identity.artifact
+
+
+def open_link(channel: AppChannel, build: str, artifact: str, *, deadline, cancel, app=DEMO_APP):
+    """Check a known application. INFO is not an enrollment or a driver grant."""
+    if app != DEMO_APP and title_build(app, artifact) != build:
         raise lifecycle.Failure("wrong_build")
-    identity = Identity("app", "Nero.StarTrail", build, info["session"], artifact)
+    info = channel.info(deadline, cancel)
+    if not frames.is_hex16(info.get("session")):
+        raise lifecycle.Failure("wrong_build")
+    identity = Identity("app", app, build, info["session"], artifact)
+    if not _matches(info, identity):
+        raise lifecycle.Failure("wrong_build")
     return DeviceLink(channel, identity), info

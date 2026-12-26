@@ -75,6 +75,249 @@ class Fixture:
         self.record('close')
 
 
+class TitleFixture(Fixture):
+    def __init__(self, case):
+        super().__init__(case.pair, case.identity)
+        self.case = case
+        self.targets = []
+        self.changes = {}
+        self.pipe_start = None
+
+    def launch_title(self, app, artifact, deadline, cancel):
+        self.case.assertTrue(self.case.lock.exists())
+        self.case.assertEqual((app, artifact), (self.case.pair.app, self.case.art))
+        self.record('launch_title')
+        return self.identity
+
+    def launch_title_pipes(self, *args):
+        assert self.pipe_start is not None
+        return self.pipe_start(*args)
+
+    def read(self, identity, after, deadline, cancel):
+        return self.case.frame(identity, after + 1, **self.changes)
+
+    def checkpoint(self, app, deadline, cancel):
+        self.targets.append(app)
+        return super().checkpoint(app, deadline, cancel)
+
+    def release(self, app, deadline, cancel):
+        self.targets.append(app)
+        return super().release(app, deadline, cancel)
+
+    def rollback(self, app, token, deadline, cancel):
+        self.targets.append(app)
+        return super().rollback(app, token, deadline, cancel)
+
+
+class PairedTitle(TestCase):
+    """A staged application is not the demo, even on the same device."""
+    def setUp(self):
+        from adapters.title_export import inventory
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.lock = self.root / 'hardware.lock'
+        self.stop = Event()
+        self.report = Report()
+        self.pair = Pair('local-device', 'TEST12345', Required)
+        self.folder = self.root / self.pair.app
+        (self.folder / 'sce_sys').mkdir(parents=True)
+        (self.folder / 'sce_sys/param.json').write_text(json.dumps({'titleId': self.pair.app}))
+        (self.folder / 'eboot.bin').write_bytes(b'local test only')
+        self.art = inventory(self.folder, lambda: None)['sha256']
+        self.identity = Identity('app', self.pair.app, self.art[:16], 'a' * 16, self.art)
+        self.stub = TitleFixture(self)
+        self.entries = [(self.pair.device, None, False), (self.pair, self.stub, False)]
+
+    def frame(self, identity, number, **overrides):
+        header = dict(version=2, source='app', app=identity.app, build=identity.build,
+                      session=identity.session, captured_ms=time_ns() // 1_000_000,
+                      frame_id=number, width=480, height=270, format='RGB24', beat=number)
+        header.update(overrides)
+        return json.dumps(header).encode('ascii') + b'\n' + b'abc' * (480*270-1) + b'xyz'
+
+    def connect(self, **options):
+        from startrail import connect_device
+        return connect_device(self.pair.device, self.entries, self.root, self.lock,
+                              self.report, self.folder, self.art, self.stop,
+                              app=self.pair.app, **options)
+
+    def test_title_pipes_use_enrolled_identity(self):
+        import os
+        import select
+        import threading
+        from types import SimpleNamespace
+        if not hasattr(select, 'poll'):
+            self.skipTest('private pipes require POSIX')
+        seen = []
+        workers = []
+
+        def start(app, digest, args, end, cancel):
+            self.assertEqual((app, digest, args), (self.pair.app, self.art, ('--nero-private-pipe-v2',)))
+            rd, wr = os.pipe()
+            back, send = os.pipe()
+            pipe = SimpleNamespace(stdin=os.fdopen(wr, 'wb', 0), stdout=os.fdopen(back, 'rb', 0),
+                                   poll=lambda: None)
+            self.addCleanup(pipe.stdin.close)
+            self.addCleanup(pipe.stdout.close)
+
+            def serve():
+                with os.fdopen(rd, 'rb') as reader, os.fdopen(send, 'wb') as writer:
+                    for number, command in enumerate(reader, 1):
+                        seen.append(command)
+                        writer.write(self.frame(self.identity, number))
+                        writer.flush()
+            worker = threading.Thread(target=serve, daemon=True)
+            workers.append(worker)
+            worker.start()
+            return pipe, digest
+
+        self.stub.pipe_start = start
+        self.entries = [(self.pair, self.stub, True)]
+        with self.connect() as session:
+            self.assertEqual(session.identity, self.identity)
+            self.assertFalse(session.link.supports_pad)
+            self.assertEqual(session.latest.frame.frame_id, 1)
+        for worker in workers:
+            worker.join(1)
+            self.assertFalse(worker.is_alive())
+        self.assertEqual(seen, [b'LOOK\n'])
+        self.assertNotIn('launch', self.stub.calls)
+        self.assertFalse(self.lock.exists())
+
+    def test_other_or_duplicate_registry_never_calls_driver(self):
+        legacy, entry = self.entries
+        other = (replace(self.pair, app='TEST54321'), self.stub, False)
+        for entries in ([legacy], [other], [entry, entry]):
+            self.entries = entries
+            with self.assertRaises(Unavailable), self.connect():
+                self.fail()
+        self.entries = [(replace(self.pair, permissions=Required | {'pad'}), self.stub, False)]
+        with self.assertRaises(PermissionError), self.connect():
+            self.fail()
+        self.assertEqual(self.stub.calls, [])
+
+    def test_enrollment_requires_title_capable_driver(self):
+        demo = Fixture(self.pair, self.identity)
+        with self.assertRaises(Unavailable):
+            Launcher(demo, self.pair, self.root, self.lock, self.report)
+        for name in ('*', 'TEST1234', '../TEST12345', 'test12345', 'TEST１２３４５', ''):
+            with self.assertRaises(PermissionError):
+                Launcher(self.stub, replace(self.pair, app=name), self.root, self.lock, self.report)
+        self.assertFalse(self.lock.exists())
+
+    def test_full_digest_metadata_and_library_checked_before_auth(self):
+        from adapters.title_export import inventory
+        approved = self.art
+        self.art = self.art[:16] + ('f' if self.art[16] != 'f' else '0') + self.art[17:]
+        with self.assertRaises(PermissionError), self.connect():
+            self.fail()
+        self.art = approved
+        (self.folder / 'new-asset').write_bytes(b'changed')
+        with self.assertRaises(PermissionError), self.connect():
+            self.fail()
+        (self.folder / 'sce_sys/param.json').write_text('{"titleId":"TEST54321"}')
+        self.art = inventory(self.folder, lambda: None)['sha256']
+        with self.assertRaises(PermissionError), self.connect():
+            self.fail()
+        self.folder = self.folder.rename(self.root / 'different')
+        with self.assertRaises(ValueError), self.connect():
+            self.fail()
+        self.assertEqual(self.stub.calls, [])
+        self.assertFalse(self.lock.exists())
+
+    def test_peer_cannot_switch_to_demo_or_change_grants(self):
+        for peer in (replace(self.pair, app=APP), replace(self.pair, device='other'),
+                     replace(self.pair, permissions=Required | {'pad'})):
+            self.stub.pair = peer
+            with self.assertRaises(PermissionError), self.connect():
+                self.fail()
+        self.assertNotIn('checkpoint', self.stub.calls)
+        self.assertFalse(self.lock.exists())
+
+    def test_wrong_launch_rolls_back_only_selected_title(self):
+        self.stub.identity = replace(self.identity, app='TEST54321')
+        with self.assertRaises(PermissionError), self.connect():
+            self.fail()
+        self.assertEqual(self.stub.calls[-3:], ['release', 'rollback', 'close'])
+        self.assertEqual(self.stub.targets, [self.pair.app] * 3)
+        self.assertFalse(self.lock.exists())
+
+    def test_wrong_title_or_demo_picture_rolls_back(self):
+        for changes in (dict(app='TEST54321'), dict(version=1), dict(source='host'),
+                        dict(session='f' * 16), dict(scene='menu'), dict(captured_ms=1)):
+            self.stub.changes = changes
+            with self.assertRaises(Unavailable), self.connect():
+                self.fail()
+            self.assertEqual(self.stub.calls[-3:], ['release', 'rollback', 'close'])
+            self.assertFalse(self.lock.exists())
+
+    def test_title_frame_adapter(self):
+        from adapters.ps5.frames import decode_picture
+        raw = self.frame(self.identity, 1)
+        args = dict(build=self.identity.build, session=self.identity.session)
+        shot = decode_picture(raw, **args, app=self.pair.app)
+        self.assertIsNone(shot.stars)
+        with self.assertRaises(ValueError):
+            decode_picture(raw, **args)
+
+    def test_both_servers_require_title_picture_without_remote_selection(self):
+        from unittest.mock import patch
+        import startrail
+
+        def use(bridge):
+            self.assertEqual(bridge.session.identity, self.identity)
+            self.assertIsNotNone(bridge.session.latest)
+            self.assertTrue(bridge.require_picture)
+            for tool in bridge.tools():
+                self.assertNotIn('app', tool['inputSchema']['properties'])
+                self.assertNotIn(self.pair.app, tool['description'])
+            input_request = dict(version=1, operation='input', button='cross')
+            self.assertEqual(bridge.dispatch(input_request, self.stop)[0]['error'], 'stale_frame')
+            self.assertNotIn('tap', self.stub.calls)
+
+        launcher = Launcher(self.stub, self.pair, self.root, self.lock, self.report)
+        with patch.object(startrail.server, 'serve', side_effect=use) as serve:
+            startrail.serve_paired(launcher, self.folder, self.art, self.stop)
+            startrail.serve_device(self.pair.device, self.entries, self.root, self.lock,
+                                   self.report, self.folder, self.art, self.stop, app=self.pair.app)
+            self.assertEqual(serve.call_count, 2)
+        self.assertFalse(self.lock.exists())
+
+    def test_verify_staged_title_needs_no_device(self):
+        from security.paired import verify_staged_title
+        args = (self.root, self.folder, self.pair.app, self.art, monotonic()+5, self.stop)
+        self.assertEqual(verify_staged_title(*args), self.identity.build)
+        with self.assertRaises(ValueError):
+            verify_staged_title(self.folder, *args[1:])
+        self.stop.set()
+        with self.assertRaises(InterruptedError):
+            verify_staged_title(*args)
+        self.assertFalse(self.lock.exists())
+        self.assertFalse(self.stub.calls)
+
+    def test_title_lease_only_accepts_its_own_selection(self):
+        launcher = Launcher(self.stub, self.pair, self.root, self.lock, self.report)
+        for name in (APP, 'TEST54321'):
+            with self.assertRaises(PermissionError), launcher.lease(
+                    name, self.folder, self.art, monotonic()+5, self.stop):
+                self.fail()
+        self.assertEqual(self.stub.calls, [])
+        self.assertFalse(self.lock.exists())
+
+    def test_title_round_trip(self):
+        with self.connect() as session:
+            self.assertEqual(session.identity, self.identity)
+            self.assertEqual(session.latest.frame.frame_id, 1)
+            result = session.execute(dict(operation='input', scope='paired_app', button='cross'),
+                                     monotonic()+2, self.stop)
+            self.assertTrue(result['ok'])
+        self.assertEqual(self.stub.calls[:3], ['authenticate', 'checkpoint', 'launch_title'])
+        self.assertEqual(self.stub.calls.count('tap'), 1)
+        self.assertEqual(self.stub.calls[-2:], ['release', 'close'])
+        self.assertFalse(self.lock.exists())
+
+
 class Security(TestCase):
     def setUp(self):
         temp = TemporaryDirectory()

@@ -1,4 +1,4 @@
-"""Serve a trusted Star Trail lease or explicitly run the separate Ubuntu PC demo."""
+"""Serve a trusted app lease or explicitly run the separate Ubuntu PC demo."""
 import argparse
 import base64
 from contextlib import contextmanager
@@ -19,8 +19,8 @@ from integration.channel import HostChannel
 from integration.picture import png
 from integration.pad import Pad, pad_tool
 from integration.pilot import open_app
-from integration.session import Session, digest
-from security.paired import Launcher
+from integration.session import DEMO_APP, Session, digest, is_title
+from security.paired import Launcher, Pair, Required, Unavailable
 
 
 class Bridge:
@@ -38,7 +38,8 @@ class Bridge:
         for tool in tools:
             name = tool['name']
             fields = tool['inputSchema']['properties']
-            tool['description'] = ('PC demo' if self.host else 'Development app') + ' Star Trail: ' + name
+            label = 'PC demo Star Trail' if self.host else 'Paired development app'
+            tool['description'] = label + ': ' + name
             if name == 'capture':
                 fields['image'] = {'type': 'boolean', 'default': False,
                                    'description': 'Include the matching PNG instead of just metadata.'}
@@ -125,7 +126,7 @@ _single = threading.Lock()
 @contextmanager
 def _exclusive_server():
     if not _single.acquire(False):
-        raise RuntimeError('A Star Trail server is already active')
+        raise RuntimeError('A development app server is already active')
     try:
         yield
     finally:
@@ -144,55 +145,71 @@ def serve_paired(launcher, folder, approved_sha, cancel):
     """For embedding in a trusted development host. No driver selection over RPC."""
     if type(launcher) is not Launcher:
         raise PermissionError('Use a locally configured development launcher')
-    with _exclusive_server(), open_app(launcher, folder, approved_sha, cancel) as session:
-        _serve(session)
+    with _exclusive_server(), open_app(
+            launcher, folder, approved_sha, cancel, app=launcher.pair.app) as session:
+        title = launcher.pair.app != DEMO_APP
+        if title:
+            _first_picture(session, cancel)
+        _serve(session, require_picture=title)
+
+
+def _first_picture(session, cancel):
+    result = session.execute({'operation': 'capture'}, time.monotonic() + 5, cancel)
+    first = session.latest
+    if (not result.get('ok') or first is None or first.frame.blank()
+            or first.compact() != result.get('frame') or cancel.is_set()):
+        raise Unavailable('No fresh application picture')
 
 
 @contextmanager
-def connect_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel, *, pad=False):
+def connect_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel,
+                   *, pad=False, app=DEMO_APP):
     """Auto-bind one locally enrolled facility, then prove the running app with pixels.
 
-    Trusted host API, not an MCP tool. Entries are (pinned_device_id, driver,
-    use_private_pipes). Never take the pin or the registry from a network reply.
+    Trusted host API, not an MCP tool. Entries are (Pair, driver, use_private_pipes).
+    A legacy device ID instead of a Pair applies only to the bundled demo.
+    Never take the app, pin or registry from a network reply.
     Selection performs no I/O. Authentication stays inside the device lease.
     """
-    from time import monotonic
-    from security.paired import APP, Pair, Required, Unavailable
-
     if cancel.is_set():
         raise InterruptedError('Connection cancelled')
     if type(device_id) is not str or not device_id or type(facilities) not in (list, tuple):
         raise ValueError('Expected a local device identifier and facility list')
     if len(facilities) > 64:
         raise ValueError('Select a smaller local registry')
+    if type(app) is not str or (app != DEMO_APP and not is_title(app)) or type(pad) is not bool:
+        raise ValueError('Invalid local app selection')
+    permissions = Required | {'pad'} if pad else Required
     selected = []
     for entry in facilities:
-        if (type(entry) is not tuple or len(entry) != 3 or type(entry[0]) is not str
+        if (type(entry) is not tuple or len(entry) != 3 or type(entry[0]) not in (str, Pair)
                 or type(entry[2]) is not bool):
             raise ValueError('Invalid local facility entry')
-        if entry[0] == device_id:
-            selected.append(entry)
+        pin, driver, pipes = entry
+        if type(pin) is str:
+            pin = Pair(pin, DEMO_APP, permissions)
+        if pin.device == device_id and pin.app == app:
+            selected.append((pin, driver, pipes))
     if len(selected) != 1:
         raise Unavailable('Ambiguous console' if selected else 'No enrolled console driver')
     pin, driver, pipes = selected[0]
-    make = Launcher.for_pipes if pipes else Launcher
-    if type(pad) is not bool or (pad and not pipes):
+    if pad and not pipes:
         raise ValueError('Pad gestures require a title pipe')
-    permissions = Required | {'pad'} if pad else Required
-    launcher = make(driver, Pair(pin, APP, permissions), builds, lock, report)
-    with open_app(launcher, folder, approved_sha, cancel) as session:
-        result = session.execute({'operation': 'capture'}, monotonic() + 5, cancel)
-        first = session.latest
-        if (not result.get('ok') or first is None or first.frame.blank()
-                or first.compact() != result.get('frame') or cancel.is_set()):
-            raise Unavailable('No fresh Star Trail picture')
+    if pin.permissions != permissions:
+        raise PermissionError('Requested permissions do not match local enrollment')
+    make = Launcher.for_pipes if pipes else Launcher
+    launcher = make(driver, pin, builds, lock, report)
+    with open_app(launcher, folder, approved_sha, cancel, app=app) as session:
+        _first_picture(session, cancel)
         yield session
 
 
-def serve_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel, *, pad=False):
+def serve_device(device_id, facilities, builds, lock, report, folder, approved_sha, cancel,
+                 *, pad=False, app=DEMO_APP):
     """Open the selected development app before binding the stdio server."""
     with _exclusive_server(), connect_device(
-            device_id, facilities, builds, lock, report, folder, approved_sha, cancel, pad=pad) as session:
+            device_id, facilities, builds, lock, report, folder, approved_sha, cancel,
+            pad=pad, app=app) as session:
         _serve(session, require_picture=True)
 
 
