@@ -7,6 +7,7 @@ import errno
 import hashlib
 import os
 import stat
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
@@ -39,27 +40,30 @@ def _root_path(root: str | os.PathLike[str]) -> Path:
     raw = os.fspath(root)
     if not isinstance(raw, str) or not raw:
         raise ValueError("A project directory is required")
+
     windows = PureWindowsPath(raw)
     if windows.drive.startswith("\\\\") or ".." in windows.parts:
         raise ValueError("Device, network and traversal paths are not allowed")
+
     if os.name == "nt":
         if bool(windows.drive) != bool(windows.root):
             raise ValueError("Ambiguous project directory")
     elif windows.drive or "\\" in raw:
         raise ValueError("Invalid project directory")
 
-    root_path = Path(raw)
-    if not root_path.is_absolute():
-        root_path = Path.cwd() / root_path
-    for part in root_path.parts[1:]:
+    directory = Path(raw)
+    if not directory.is_absolute():
+        directory = Path.cwd() / directory
+    for part in directory.parts[1:]:
         _check_name(part)
-    return root_path
+    return directory
 
 
 def _relative_path(path: str | os.PathLike[str]) -> str:
     raw = os.fspath(path)
     if not isinstance(raw, str) or not raw or PureWindowsPath(raw).anchor:
         raise ValueError("Use a relative source path")
+
     parts = raw.replace("\\", "/").split("/")
     for part in parts:
         _check_name(part)
@@ -82,11 +86,13 @@ def _read(root: Path, relative: str) -> tuple[bytes, int]:
     for parent in reversed(target.parents):
         if not stat.S_ISDIR(_inspect(parent).st_mode):
             raise ValueError("Expected a directory in the source path")
+
     info = _inspect(target)
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise ValueError("Expected a regular file with exactly one link")
     if info.st_size > MAX_BYTES:
         raise ValueError("Source exceeds the size limit")
+
     with target.open("rb") as stream:
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -138,10 +144,12 @@ class Proposal:
             raise ValueError("Expected an absolute project directory")
         if type(self.path) is not str or _relative_path(self.path) != self.path:
             raise ValueError("Expected a canonical relative source path")
+
         before = _text(self._before)
         after = _text(self._after)
         if before == after:
             raise ValueError("The edit must change the source")
+
         before_ending = _ending(before)
         after_ending = _ending(after)
         if "\n" in before and "\n" in after and before_ending != after_ending:
@@ -190,11 +198,13 @@ def propose(
     ending = _ending(text)
     old = _fragment(old, ending)
     new = _fragment(new, ending)
+
     if not old:
         raise ValueError("The search text cannot be empty")
     start = text.find(old)
     if start < 0 or text.find(old, start + 1) >= 0:
         raise ValueError("Expected exactly one match")
+
     after = text[:start] + new + text[start + len(old):]
     return Proposal(directory, relative, before, after.encode("utf-8"))
 
@@ -217,7 +227,7 @@ def _windows_access(path: Path) -> bytes:
     get_security.restype = wintypes.BOOL
 
     # OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-    # DACL_SECURITY_INFORMATION. No SACL privileges are required.
+    # DACL_SECURITY_INFORMATION.
     information = 0x00000001 | 0x00000002 | 0x00000004
     needed = wintypes.DWORD()
     if not get_security(str(path), information, None, 0, ctypes.byref(needed)):
@@ -238,15 +248,23 @@ def _windows_access(path: Path) -> bytes:
 
 
 def _posix_acl(path: Path) -> bytes | None:
-    """Read the POSIX access ACL where the host exposes it as an xattr."""
-    if not hasattr(os, "getxattr"):
-        return None
+    """Return a Linux access ACL, or None only for confirmed absence."""
+    getxattr = getattr(os, "getxattr", None)
+    if sys.platform != "linux" or not callable(getxattr):
+        raise PermissionError("Cannot verify the POSIX access ACL on this host")
+
     try:
-        return os.getxattr(path, "system.posix_acl_access", follow_symlinks=False)
+        acl = getxattr(path, "system.posix_acl_access", follow_symlinks=False)
     except OSError as exc:
-        if exc.errno in {errno.ENODATA, errno.ENOTSUP}:
+        if exc.errno == errno.ENODATA:
             return None
-        raise
+        raise PermissionError("Cannot verify the POSIX access ACL") from exc
+    except NotImplementedError as exc:
+        raise PermissionError("Cannot verify the POSIX access ACL") from exc
+
+    if type(acl) is not bytes or not acl:
+        raise PermissionError("Cannot verify the POSIX access ACL")
+    return acl
 
 
 def _check_access(target: Path, temporary: Path) -> None:
@@ -266,6 +284,7 @@ def _check_access(target: Path, temporary: Path) -> None:
         replacement.st_uid, replacement.st_gid
     ):
         raise PermissionError("Replacement would change file ownership")
+
     if _posix_acl(target) != _posix_acl(temporary):
         raise PermissionError("Replacement would change the POSIX access ACL")
 
@@ -278,7 +297,7 @@ def _replace(target: Path, data: bytes, mode: int) -> None:
             mode="wb", dir=target.parent, prefix=".nero-", delete=False
         ) as stream:
             temporary = Path(stream.name)
-            # Never put source text into a staging file with a different DACL.
+            # Never copy source bytes under unverified access permissions.
             _check_access(target, temporary)
             stream.write(data)
             stream.flush()
@@ -288,7 +307,7 @@ def _replace(target: Path, data: bytes, mode: int) -> None:
         if stat.S_IMODE(temporary.stat().st_mode) != mode:
             raise PermissionError("Cannot preserve file permission bits")
 
-        # Recheck after chmod and before committing either an edit or an undo.
+        # chmod can affect an ACL. Verify the final state before committing.
         _check_access(target, temporary)
         os.replace(temporary, target)
         temporary = None
