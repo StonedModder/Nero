@@ -54,7 +54,9 @@ def compare(args):
     old, new = reports
     success = (old['build'] != new['build'] and not old['result']['ok'] and new['result']['ok']
                and old['result']['reason'] == 'after: focus diverged' and old['focus'] is not None
-               and old['focus'] == old['reported'] and old['focus'] != new['focus'])
+               and old['focus'] == old['reported']
+               # Passing replay verified this target twice, even if later steps moved on.
+               and old['focus'] != spec['steps'][old['result']['step'] - 1]['after'])
     print(json.dumps(dict(before=old, after=new, changed_to_pass=success)))
     return 0 if success else 2
 

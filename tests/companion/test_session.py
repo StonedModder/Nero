@@ -46,6 +46,31 @@ class Sound(unittest.TestCase):
             apply(undo, undo.digest)
             self.assertEqual(path.read_bytes(), original)
 
+    def test_compare_uses_failed_step_not_final_focus(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as folder:
+            broken = shutil.copytree(EXAMPLE, Path(folder) / 'broken')
+            path = broken / 'menu.c'
+            path.write_bytes(path.read_bytes().replace(b'focus + 1', b'focus + 2', 1))
+            test = Path(folder) / 'two.json'
+            spec = json.loads((EXAMPLE / 'down.json').read_bytes())
+            spec['steps'].append(dict(before='Music', button='down', after='Voice'))
+            test.write_text(json.dumps(spec), encoding='utf8')
+            run = subprocess.run([sys.executable, '-IB', ROOT / 'cli/nero.py', 'session', 'compare',
+                                  broken, EXAMPLE, test, '--before-sha', Project(broken).approval,
+                                  '--after-sha', Project(EXAMPLE).approval, '--act'], cwd=folder,
+                                 capture_output=True, timeout=120)
+            self.assertTrue(run.stdout, run.stderr)
+            data = json.loads(run.stdout)
+            self.assertEqual(data['before']['result']['step'], 1)
+            self.assertEqual(data['before']['result']['reason'], 'after: focus diverged')
+            self.assertTrue(data['after']['result']['ok'])
+            self.assertEqual(data['after']['result']['step'], 2)
+            self.assertEqual(data['before']['focus'], 'Voice')
+            self.assertEqual(data['after']['focus'], 'Voice')
+            self.assertTrue(data['changed_to_pass'])
+            self.assertEqual(run.returncode, 0)
+
     def test_private_evidence_is_opt_in_and_never_overwritten(self):
         import io
         from contextlib import redirect_stdout
