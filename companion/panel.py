@@ -18,6 +18,7 @@ class Panel:
         self.busy = False
         self.closed = False
         self.steps = []
+        self.recording = None
         self.goal = None
         self.frame = None
         self.frozen = False
@@ -87,8 +88,22 @@ class Panel:
         self.log.insert('end', text[:100])
         self.log.see('end')
 
+    def finish_step(self):
+        # Only the PC panel queues taps. Wait for its reader to finish before
+        # distinguishing a cancelled request from a tap sent to the app.
+        if self.recording is None or self.busy:
+            return
+        step, previous = self.recording
+        self.recording = None
+        if self.session.app.delivered > previous:
+            self.steps.append(step)
+        else:
+            self.goal = None
+            self.logline('Unsent tap discarded')
+
     def pause(self):
         self.session.pause()
+        self.finish_step()
         self.mode.set('watch')
         self.goal = None
         self.canvas.delete('annotation')
@@ -101,6 +116,8 @@ class Panel:
             if self.mode.get() != 'act':
                 self.goal = None
             self.session.resume(self.mode.get())
+            if self.mode.get() != 'act':
+                self.finish_step()
         except ValueError as exc:
             self.pause()
             self.logline(str(exc))
@@ -187,15 +204,16 @@ class Panel:
 
     def action(self, button):
         try:
-            if self.goal or len(self.steps) >= 64:
+            if self.recording or self.goal or len(self.steps) >= 64:
                 raise ValueError('Wait for the last result or start a new recording')
             if (self.mode.get() != 'act' or self.busy or self.frozen or not self.frame
                     or not self.frame['visible'] or self.target.get() not in self.options['values']
                     or self.target.get() == self.frame['focus']):
                 raise ValueError('Choose a visible expected target')
             step = dict(before=self.frame['focus'], button=button, after=self.target.get())
+            previous = self.session.app.delivered
             self.session.tap(button, self.frame['seq'], self.session.cancel)
-            self.steps.append(step)
+            self.recording = (step, previous)
             self.goal = step['after']
             self.logline(f"{button} → expect {self.goal}")
         except ValueError as exc:
@@ -203,6 +221,9 @@ class Panel:
 
     def save(self):
         self.pause()
+        if self.recording:
+            self.logline('Waiting for input result · save again after the read')
+            return
         if not self.steps:
             self.logline('No steps recorded')
             return
@@ -232,6 +253,7 @@ class Panel:
         try:
             result = self.messages.get_nowait()
             self.busy = False
+            self.finish_step()
             if isinstance(result, Exception):
                 self.pause()
                 self.info.configure(text=str(result))

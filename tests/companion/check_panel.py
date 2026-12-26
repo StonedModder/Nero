@@ -51,16 +51,56 @@ def main():
                 ui.mode.set('act')
                 ui.change()
                 wait_until(lambda: ui.buttons[1].instate(['!disabled']))
+                # A queued tap cancelled before the read must never enter a replay file.
+                from unittest.mock import patch
+                import json
+                import tempfile
+                session.pace(1000)
+                seq = ui.frame['seq']
+                ui.buttons[1].invoke()
+                assert app.pending is not None
+                ui.stop.invoke()
+                assert app.pending is None
+                with patch('companion.panel.filedialog.asksaveasfilename') as choose:
+                    choose.return_value = ''
+                    ui.save()
+                    assert not ui.steps and not choose.called, ui.steps
+                session.pace(100)
+                wait_until(lambda: ui.frame['seq'] > seq and ui.frame['epoch'] == session.epoch)
+                assert ui.frame['focus'] == 'Audio'
+                ui.mode.set('act')
+                ui.change()
+                wait_until(lambda: ui.buttons[1].instate(['!disabled']))
                 ui.buttons[1].invoke()
                 ui.buttons[1].invoke()
-                assert len(session.events) == 1
+                assert len(session.events) == 2
                 wait_until(lambda: ui.frame['focus'] == 'Music')
                 assert len(ui.steps) == 1 and ui.steps[0]['after'] == 'Music'
                 ui.stop.invoke()
                 assert ui.mode.get() == 'watch' and not ui.canvas.find_withtag('annotation')
+                with tempfile.TemporaryDirectory() as temp:
+                    path = Path(temp) / 'one.json'
+                    with patch('companion.panel.filedialog.asksaveasfilename', return_value=str(path)):
+                        ui.save()
+                    assert json.loads(path.read_bytes())['steps'] == [
+                        dict(before='Audio', button='down', after='Music')]
                 ui.note.insert(0, 'Voice')
                 ui.send()
-                assert ui.target.get() == 'Voice' and len(session.events) == 1
+                assert ui.target.get() == 'Voice' and len(session.events) == 2
+                # The first reply after delivery still shows Music. Takeover must
+                # keep this tap even though the delayed visual result is pending.
+                wait_until(lambda: ui.frame['epoch'] == session.epoch)
+                ui.mode.set('act')
+                ui.change()
+                wait_until(lambda: ui.buttons[1].instate(['!disabled']))
+                session.pace(300)
+                ui.buttons[1].invoke()
+                wait_until(lambda: len(ui.steps) == 2)
+                assert ui.frame['focus'] == 'Music' and ui.goal == 'Voice'
+                ui.stop.invoke()
+                assert ui.steps[-1] == dict(before='Music', button='down', after='Voice')
+                assert app.delivered == 2
+                wait_until(lambda: ui.frame['focus'] == 'Voice')
                 ui.history.current(1)
                 ui.inspect()
                 assert ui.frozen and 'History' in ui.info.cget('text')

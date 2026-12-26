@@ -19,6 +19,7 @@ class Local:
             env=dict(os.environ, NERO_BUILD=self.build, NERO_SESSION=self.session),
         )
         self.pending = None
+        self.delivered = 0
         self.guard = threading.Lock()
         self.single = threading.Lock()
         self.requests = Queue(1)
@@ -29,9 +30,17 @@ class Local:
     def _pump(self):
         p = self.process
         try:
-            while (command := self.requests.get()) is not None:
-                p.stdin.write(command)
+            while (request := self.requests.get()) is not None:
+                # A takeover can still cancel a tap queued behind a frame request.
+                with self.guard:
+                    tap = request if request is self.pending else None
+                    if tap:
+                        self.pending = None
+                command = tap[0] if tap else 'frame'
+                p.stdin.write((command + '\n').encode('ascii'))
                 p.stdin.flush()
+                if tap:
+                    self.delivered += 1
                 line = p.stdout.readline(16385)
                 if len(line) > 16384 or not line.endswith(b'\n'):
                     raise ValueError('Missing or oversized frame header')
@@ -58,7 +67,7 @@ class Local:
         with self.guard:
             if self.pending or not self.owned():
                 raise ValueError('App unavailable or tap already pending')
-            self.pending = button
+            self.pending = (button,)  # Unique per tap, even for repeated buttons.
 
     def release(self):
         with self.guard:
@@ -69,8 +78,7 @@ class Local:
             with self.guard:
                 if not self.owned():
                     raise ValueError('App closed')
-                self.requests.put_nowait(((self.pending or 'frame') + '\n').encode('ascii'))
-                self.pending = None
+                self.requests.put_nowait(self.pending or ())
             try:
                 result = self.replies.get(timeout=3)
             except Empty:
