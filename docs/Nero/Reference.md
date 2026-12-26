@@ -5,6 +5,20 @@ tags: [nero]
 
 # Command reference
 
+## Live PC projects
+
+Use `session` with the [project walkthrough](Live%20project.md). In this table `P` is the folder containing `nero-session.json`, `D` is the current approval digest, and `T` is an editable test file. Build plans are local. **Only build and run projects you trust.**
+
+| Command after `cli/nero.py` | Result |
+| --- | --- |
+| `session plan P` | Lists files, hashes, compiler arguments and approval digest. Does not run project code. |
+| `session watch P --approve D --frames 10 --pace 100` | Starts a PC app. Prints summaries, no taps. Choose 1–10000 frames and 20–1000 ms between reads. |
+| `session panel P --approve D` | Opens the live PC preview. Watch is the default. Escape releases pending input. |
+| `session check P T --approve D --act` | Runs one named focus test. Optional `--pace 100` and `--evidence NEW_FOLDER` for two private PNGs and a JSON report. Returns 0 on a pass, 2 on a failed check. |
+| `session editor P --approve D` | Local MCP over standard input and output: observe, crop, timeline, pause. No editor permission to tap or edit. |
+| `session edit P FILE OLD NEW` | Preview a single exact source replacement. Add `--accept EDIT_DIGEST` only after reviewing it. |
+| `session compare P OTHER T --before-sha D --after-sha OTHER_DIGEST --act` | Run the same test in two approved folders. Return 0 only for a confirmed focus divergence followed by a pass on a different binary; otherwise 2 or an error. |
+
 Run `py -3 -IB cli/nero.py help` in the full source folder on Windows or `python3 -IB cli/nero.py help` on Ubuntu. Append `--help` to any command for its exact syntax. Replace uppercase names with your own values. The installed tools are a smaller copy; start from the full source for the graphical demo, editor and native build.
 
 ## Projects

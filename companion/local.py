@@ -1,0 +1,93 @@
+"""One fresh PC process, one request per observed application frame."""
+import json
+import os
+from queue import Queue, Empty
+import secrets
+import subprocess
+import threading
+
+
+class Local:
+    target = 'PC'
+
+    def __init__(self, build):
+        build.verify()
+        self.build = build.sha
+        self.session = secrets.token_hex(16)
+        self.process = subprocess.Popen(
+            [str(build.path)], cwd=build.folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            env=dict(os.environ, NERO_BUILD=self.build, NERO_SESSION=self.session),
+        )
+        self.pending = None
+        self.guard = threading.Lock()
+        self.single = threading.Lock()
+        self.requests = Queue(1)
+        self.replies = Queue(1)
+        self.closed = False
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        p = self.process
+        try:
+            while (command := self.requests.get()) is not None:
+                p.stdin.write(command)
+                p.stdin.flush()
+                line = p.stdout.readline(16385)
+                if len(line) > 16384 or not line.endswith(b'\n'):
+                    raise ValueError('Missing or oversized frame header')
+                meta = json.loads(line)
+                w, h = meta['width'], meta['height']
+                if not all(type(d) is int and 0 < d <= 4096 for d in (w, h)) or w*h > 3840*2160:
+                    raise ValueError('Unsupported size')
+                raw = p.stdout.read(w*h*3)
+                if len(raw) != w*h*3:
+                    raise ValueError('Incomplete frame')
+                self.replies.put((meta, raw))
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            self.replies.put(None)
+        finally:
+            p.stdin.close()
+            p.stdout.close()
+
+    def owned(self):
+        return not self.closed and self.process.poll() is None
+
+    def press(self, button, hold_ms):
+        if button not in ('up', 'down', 'left', 'right', 'cross', 'circle') or hold_ms != 50:
+            raise ValueError('PC hook supports one tap only')
+        with self.guard:
+            if self.pending or not self.owned():
+                raise ValueError('App unavailable or tap already pending')
+            self.pending = button
+
+    def release(self):
+        with self.guard:
+            self.pending = None
+
+    def frame(self):
+        with self.single:
+            with self.guard:
+                if not self.owned():
+                    raise ValueError('App closed')
+                self.requests.put_nowait(((self.pending or 'frame') + '\n').encode('ascii'))
+                self.pending = None
+            try:
+                result = self.replies.get(timeout=3)
+            except Empty:
+                result = None
+            if result is None:
+                self.close()
+                raise ValueError('No complete frame. Check the app hook; input outcome unknown.')
+            return result
+
+    def close(self):
+        with self.guard:
+            if self.closed:
+                return
+            self.closed = True
+            self.pending = None
+        p = self.process
+        if p.poll() is None:
+            p.kill()
+        p.wait(timeout=3)
+        self.requests.put(None, timeout=1)

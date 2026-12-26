@@ -13,7 +13,7 @@ From the repository root on Linux or WSL with real symlink support:
 ```sh
 set -e
 export NERO_REQUIRE_LINKS=1
-for suite in host capture security integration mcp native clients; do
+for suite in host capture security integration mcp native clients companion; do
   python3 -B -m unittest discover -s "tests/$suite" -v
 done
 ```
@@ -22,7 +22,11 @@ On Windows PowerShell (filesystem-dependent fallbacks stay explicit):
 
 ```powershell
 py -3 -B -m unittest discover -s tests/host -v
+py -3 -B -m unittest discover -s tests/companion -v
+py -3 -IB tests/companion/check_panel.py
 ```
+
+Use a desktop with Tk and Zig for the Windows panel check. The test compiles the included C example, clicks scaled controls, checks delayed visual feedback, pauses input and reads a past frame. Windows tests also exercise file permissions on NTFS. If symbolic links are unavailable on Windows, verify those tests separately on Linux. The full Linux suite needs a C++ compiler, Make and CMake in addition to the C compiler.
 
 ## Test a fresh checkout
 

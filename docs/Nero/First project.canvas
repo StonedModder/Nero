@@ -169,6 +169,96 @@
       "width": 472,
       "height": 300,
       "color": "2"
+    },
+    {
+      "id": "3ec2a0cc4036a142",
+      "type": "file",
+      "file": "Live project.md",
+      "x": 2232,
+      "y": -420,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "07251ea10b58783e",
+      "type": "file",
+      "file": "App hook.md",
+      "x": 2232,
+      "y": -15,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "b08f33460a5ed4d2",
+      "type": "file",
+      "file": "Watch changes.md",
+      "x": 2232,
+      "y": 390,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "9bcfff29757c185d",
+      "type": "file",
+      "file": "Take back control.md",
+      "x": 2232,
+      "y": 795,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "e4b2747276a72de0",
+      "type": "file",
+      "file": "Repeat a visual test.md",
+      "x": 2232,
+      "y": 1200,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "63cab963efa15ba6",
+      "type": "file",
+      "file": "Read a session timeline.md",
+      "x": 2772,
+      "y": -420,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "01cc37e63085c23b",
+      "type": "file",
+      "file": "Point to a control.md",
+      "x": 2772,
+      "y": -15,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "c7b14c76e6b8c9b3",
+      "type": "file",
+      "file": "Review and undo an edit.md",
+      "x": 2772,
+      "y": 390,
+      "width": 472,
+      "height": 300,
+      "color": "5"
+    },
+    {
+      "id": "b4cbe3b487a29bae",
+      "type": "file",
+      "file": "Speak or type a note.md",
+      "x": 2772,
+      "y": 795,
+      "width": 472,
+      "height": 300,
+      "color": "5"
     }
   ],
   "edges": [
@@ -281,6 +371,69 @@
       "id": "30dee3abfa1abbe5",
       "fromNode": "0a8f44f8e1483a17",
       "toNode": "71bf90935fc231d2",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "b99b22f3f106acc7",
+      "fromNode": "c2a26264b6cc0175",
+      "toNode": "3ec2a0cc4036a142",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "15ac7af9c5c4bc20",
+      "fromNode": "3ec2a0cc4036a142",
+      "toNode": "07251ea10b58783e",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "ca81c124ef48e2ba",
+      "fromNode": "07251ea10b58783e",
+      "toNode": "b08f33460a5ed4d2",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "e9a9144d5ce561a2",
+      "fromNode": "b08f33460a5ed4d2",
+      "toNode": "9bcfff29757c185d",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "36d45563ec7bcc42",
+      "fromNode": "9bcfff29757c185d",
+      "toNode": "e4b2747276a72de0",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "53845d47fda09804",
+      "fromNode": "3ec2a0cc4036a142",
+      "toNode": "63cab963efa15ba6",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "052084540dd71e9c",
+      "fromNode": "63cab963efa15ba6",
+      "toNode": "01cc37e63085c23b",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "f97e79cd285df237",
+      "fromNode": "01cc37e63085c23b",
+      "toNode": "c7b14c76e6b8c9b3",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "e34c601ad3bf413a",
+      "fromNode": "c7b14c76e6b8c9b3",
+      "toNode": "b4cbe3b487a29bae",
       "fromSide": "bottom",
       "toSide": "top"
     }

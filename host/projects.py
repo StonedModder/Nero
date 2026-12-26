@@ -14,6 +14,26 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = ("cli/nero.py", "host/projects.py", "templates/catalog.json", "adapters/presence.py", "host/devices.py",
          "integration/lifecycle.py", "adapters/local_app.py", "adapters/title_export.py",
          "adapters/ps5/discovery.py", "adapters/ps5/versions.py", "adapters/ps5/ftpsrv.py", "adapters/ps5/apps.py")
+FILES += (
+    "companion/__init__.py",
+    "companion/commands.py",
+    "companion/control.py",
+    "companion/editor.py",
+    "companion/local.py",
+    "companion/mapping.py",
+    "companion/panel.py",
+    "companion/project.py",
+    "companion/repair.py",
+    "companion/replay.py",
+    "companion/session.py",
+    "companion/settings.py",
+    "companion/steering.py",
+    "companion/telemetry.py",
+    "companion/vision.py",
+    "companion/workflow.py",
+    "mcp/core.py",
+    "mcp/server.py",
+)
 TEMPLATES = ("text", "graphics", "menu", "networking", "utility", "2d", "tests")
 HEX = re.compile(r"[0-9a-f]{64}")
 TIMEOUT = 300

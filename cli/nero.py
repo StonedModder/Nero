@@ -152,11 +152,16 @@ def main(argv=None):
         subs.add_parser(name, help=name + " local host tools").add_argument(
             "folder", metavar="DIR"
         )
+    sys.path.insert(0, str(ROOT))
+    from companion import commands
+    commands.register(subs)
     args = parser.parse_args(argv)
     try:
         if sys.version_info < (3, 12):
             raise projects.Error("Python 3.12 or newer required")
         match args.command:
+            case 'session':
+                return commands.execute(args)
             case 'title':
                 import threading
                 export = bundled(ROOT / 'adapters/title_export.py')

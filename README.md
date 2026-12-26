@@ -14,6 +14,10 @@ For apps that support Nero, compare screenshots taken before and after an action
 
 Already have screenshots? [Compare saved images on your PC](docs/Nero/App%20pictures.md) without connecting a console.
 
+## Try a live PC session
+
+[Open the sound menu walkthrough](docs/Nero/Live%20project.md) to watch a running C app, record a test and compare two builds. Bring your own C or C++ project with a [small app hook](docs/Nero/App%20hook.md). Nero reads the frames your app provides, not your desktop.
+
 ## Build your first project
 
 You can start on Windows with **Python 3.12 or newer** and **Zig**. You don’t need a console or a PS5 SDK for this step.
@@ -55,4 +59,4 @@ Read [Connect safely](docs/Nero/Connect%20safely.md) before using `device connec
 
 ---
 
-Nero is an independent project in the spirit of ChatGPT Skyline, built for the homebrew community. It is not affiliated with OpenAI or Sony.
+Nero is an independent project in the spirit of ChatGPT Skydive, built for the homebrew community. It is not affiliated with OpenAI or Sony.

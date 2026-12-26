@@ -237,7 +237,7 @@ class ReplayTests(unittest.TestCase):
                 press = Mock()
                 result = replay.replay(
                     one_step(), observe, press,
-                    lambda: observe.call_count >= stop_at,
+                    lambda read=observe, limit=stop_at: read.call_count >= limit,
                 )
                 self.assertFalse(result["ok"])
                 self.assertEqual(result["reason"], "cancelled")

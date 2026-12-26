@@ -32,6 +32,47 @@ adapters/ps5/screenshot.py
 adapters/ps5/transport.py
 adapters/title_export.py
 cli/nero.py
+companion/__init__.py
+companion/commands.py
+companion/control.py
+companion/editor.py
+companion/local.py
+companion/mapping.py
+companion/panel.py
+companion/project.py
+companion/repair.py
+companion/replay.py
+companion/session.py
+companion/settings.py
+companion/steering.py
+companion/telemetry.py
+companion/vision.py
+companion/workflow.py
+docs/Nero/App hook.md
+docs/Nero/Live project.md
+docs/Nero/Point to a control.md
+docs/Nero/Read a session timeline.md
+docs/Nero/Repeat a visual test.md
+docs/Nero/Review and undo an edit.md
+docs/Nero/Speak or type a note.md
+docs/Nero/Take back control.md
+docs/Nero/Watch changes.md
+examples/sound-menu/accent.txt
+examples/sound-menu/down.json
+examples/sound-menu/main.c
+examples/sound-menu/menu.c
+examples/sound-menu/menu.h
+examples/sound-menu/nero-session.json
+tests/companion/check_panel.py
+tests/companion/test_control.py
+tests/companion/test_mapping.py
+tests/companion/test_project.py
+tests/companion/test_repair.py
+tests/companion/test_replay.py
+tests/companion/test_session.py
+tests/companion/test_steering.py
+tests/companion/test_telemetry.py
+tests/companion/test_vision.py
 contracts/v1.json
 demo/build_prospero.py
 demo/main.c

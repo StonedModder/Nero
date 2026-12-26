@@ -30,6 +30,18 @@ Read these pages directly on GitHub, or open the **Nero** guide folder as an Obs
 | [When something goes wrong](When%20something%20goes%20wrong.md) | Match an error to a recovery step. |
 | [Reference](Reference.md) | Find a command, its options and its output. |
 
+## Work with a running PC app
+
+Start with [Live project](Live%20project.md). To connect your own renderer, see [App hook](App%20hook.md). The links below explain the individual Python interfaces for integrations.
+
+- [Watch changes](Watch%20changes.md)
+- [Take back control](Take%20back%20control.md)
+- [Repeat a visual test](Repeat%20a%20visual%20test.md)
+- [Read a session timeline](Read%20a%20session%20timeline.md)
+- [Point to a control](Point%20to%20a%20control.md)
+- [Review and undo an edit](Review%20and%20undo%20an%20edit.md)
+- [Speak or type a note](Speak%20or%20type%20a%20note.md)
+
 **What counts as a result?** A build means the compiler produced a file. A PC picture shows the PC example. A PS5 connection reply only tells you which service answered. For a console result, check the exact app and build, then compare fresh pictures from the same session before and after the action.
 
 ---
