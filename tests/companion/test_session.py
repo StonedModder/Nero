@@ -71,6 +71,45 @@ class Sound(unittest.TestCase):
             self.assertTrue(data['changed_to_pass'])
             self.assertEqual(run.returncode, 0)
 
+    def compare_builds(self, before, after):
+        import subprocess
+        run = subprocess.run([sys.executable, '-IB', ROOT / 'cli/nero.py', 'session', 'compare',
+                              before, after, EXAMPLE / 'down.json', '--before-sha', Project(before).approval,
+                              '--after-sha', Project(after).approval, '--act'], cwd=before.parent,
+                             capture_output=True, timeout=120)
+        self.assertTrue(run.stdout, run.stderr)
+        return run.returncode, json.loads(run.stdout)
+
+    def test_compare_pixel_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fixed = shutil.copytree(EXAMPLE, Path(folder) / 'fixed')
+            source = fixed / 'main.c'
+            raw = source.read_bytes().replace(br'\"focus\":\"%s\",', b'')
+            source.write_bytes(raw.replace(b'items[focus], ', b''))
+            broken = shutil.copytree(fixed, Path(folder) / 'broken')
+            path = broken / 'menu.c'
+            path.write_bytes(path.read_bytes().replace(b'focus + 1', b'focus + 2', 1))
+            code, data = self.compare_builds(broken, fixed)
+            for key, expected in [('before', 'Voice'), ('after', 'Music')]:
+                self.assertIsNone(data[key]['reported'])
+                self.assertTrue(data[key]['frame']['visible'])
+                self.assertEqual(data[key]['focus'], expected)
+            self.assertTrue(data['changed_to_pass'])
+            self.assertEqual(code, 0)
+
+    def test_compare_conflicting_report_is_not_a_repair(self):
+        with tempfile.TemporaryDirectory() as folder:
+            conflict = shutil.copytree(EXAMPLE, Path(folder) / 'conflict')
+            path = conflict / 'main.c'
+            path.write_bytes(path.read_bytes().replace(b'items[focus], ', b'items[0], '))
+            code, data = self.compare_builds(conflict, EXAMPLE)
+            self.assertEqual(data['before']['focus'], 'Music')
+            self.assertEqual(data['before']['reported'], 'Audio')
+            self.assertFalse(data['before']['frame']['visible'])
+            self.assertTrue(data['after']['result']['ok'])
+            self.assertFalse(data['changed_to_pass'])
+            self.assertEqual(code, 2)
+
     def test_private_evidence_is_opt_in_and_never_overwritten(self):
         import io
         from contextlib import redirect_stdout

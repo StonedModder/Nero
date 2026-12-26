@@ -47,7 +47,11 @@ Make a separate working copy of `examples/sound-menu` called `broken`. In `broke
 python3 -IB cli/nero.py session compare broken examples/sound-menu examples/sound-menu/down.json --before-sha BROKEN_DIGEST --after-sha DIGEST --act
 ```
 
-Look for `changed_to_pass` and compare the two build IDs. A `true` result means the first build landed on the wrong row and a different build passed the whole test. Nero checks the same step in both runs. Later steps may lead back to the row where the first run failed. To repair the copy, preview the change first:
+Look for `changed_to_pass` and compare the two build IDs. A `true` result means the first build landed on the wrong row and a different build passed the whole test. Nero checks the same step in both runs. Later steps may lead back to the row where the first run failed.
+
+The highlight alone can identify the selected row. If the app also names a row, it must match the picture. A disagreement or timeout does not count as a confirmed repair.
+
+To repair the copy, preview the change first:
 
 ```sh
 python3 -IB cli/nero.py session edit broken menu.c "return (focus + 2) % 3;" "return (focus + 1) % 3;"

@@ -53,8 +53,9 @@ def compare(args):
                ((args.before, args.before_sha), (args.after, args.after_sha))]
     old, new = reports
     success = (old['build'] != new['build'] and not old['result']['ok'] and new['result']['ok']
-               and old['result']['reason'] == 'after: focus diverged' and old['focus'] is not None
-               and old['focus'] == old['reported']
+               and old['result']['reason'] == 'after: focus diverged'
+               # Use the same pixel and optional app-report checks as replay.
+               and old['frame']['visible']
                # Passing replay verified this target twice, even if later steps moved on.
                and old['focus'] != spec['steps'][old['result']['step'] - 1]['after'])
     print(json.dumps(dict(before=old, after=new, changed_to_pass=success)))
